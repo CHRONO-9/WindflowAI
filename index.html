@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WindFlow AI — 管楽器アレンジDAW</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- トップ・トランスポートバー -->
+    <header class="transport-bar">
+      <div class="brand">
+        <div class="brand-badge">WF</div>
+        <div>
+          <div class="brand-title">WindFlow AI</div>
+          <div class="brand-sub">WIND ENSEMBLE ARRANGER DAW</div>
+        </div>
+      </div>
+
+      <div class="transport-center">
+        <button id="btnPlay" class="btn btn-play">▶ 再生</button>
+        <button id="btnStop" class="btn">■ 停止</button>
+        <button id="btnLoop" class="btn btn-toggle active" title="ループ再生">⟳ Loop</button>
+
+        <div class="lcd-display">
+          <div class="lcd-item">
+            <span class="lcd-label">BAR : BEAT</span>
+            <span id="lcdPosition" class="lcd-value">01 : 1</span>
+          </div>
+          <div class="lcd-item">
+            <span class="lcd-label">BPM</span>
+            <input id="inputBpm" class="lcd-bpm-input" type="number" min="40" max="240" value="124" />
+          </div>
+          <div class="lcd-item">
+            <span class="lcd-label">KEY</span>
+            <span id="lcdKey" class="lcd-value">Bb</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="transport-right">
+        <button id="btnTranspose" class="btn btn-toggle active" title="移調譜 / 実音スコア切替">移調譜 ON</button>
+        <button id="btnExportXml" class="btn">MusicXML</button>
+        <button id="btnExportMidi" class="btn">MIDI</button>
+        <button id="btnApiSettings" class="status-pill" title="Gemini APIキー設定">
+          <span class="status-dot"></span>
+          <span id="apiStatusLabel">DEMO MODE</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- メインワークスペース -->
+    <div class="workspace">
+      <!-- 左パネル：リードシート入力 & アレンジ設定 -->
+      <aside class="sidebar">
+        <section class="card">
+          <div class="card-title">
+            <span>1. リードシート / 楽譜入力</span>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              PDF / MIDI / XML読込
+              <input id="fileImport" type="file" accept=".pdf,.mid,.midi,.xml,.musicxml" hidden />
+            </label>
+          </div>
+          <div class="field">
+            <label>コード進行（小節を | で区切る）</label>
+            <input id="inputChords" type="text" placeholder="例: Cm7 | F7 | Bbmaj7 | Ebmaj7" />
+          </div>
+          <div class="field">
+            <label>メロディ（1行=1小節 / 例: G4:1 A4:1 Bb4:2）</label>
+            <textarea id="inputMelody" rows="5" placeholder="PDF / MIDI / MusicXML を読み込むか、直接入力してください"></textarea>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>2. 管楽器編成</span>
+            <button id="btnAddPart" class="btn btn-sm">+ パート追加</button>
+          </div>
+          <div class="field">
+            <label>編成プリセット</label>
+            <select id="selectEnsemble"></select>
+          </div>
+          <div id="partsList" class="parts-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-title"><span>3. アレンジ設定</span></div>
+          <div class="field-row">
+            <div class="field">
+              <label>ジャンル</label>
+              <select id="selectGenre"></select>
+            </div>
+            <div class="field">
+              <label>アレンジの方向性</label>
+              <select id="selectDirection"></select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>曲の長さ</label>
+              <select id="selectLength"></select>
+            </div>
+            <div class="field">
+              <label>演奏難易度（音域）</label>
+              <select id="selectDifficulty"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label>曲中での役割交換（メロディ ⇄ 対旋律/ハモリ）</label>
+            <select id="selectRoleSwap"></select>
+          </div>
+          <button id="btnGenerate" class="btn btn-primary" style="width:100%; padding:9px; margin-top:4px;">
+            ✦ AI管楽器アレンジを生成
+          </button>
+        </section>
+      </aside>
+
+      <!-- 右メイン領域：タイムライン / スコア + 下部ミキサー -->
+      <main class="main-area">
+        <div class="view-tabs">
+          <div class="tab-group">
+            <button id="tabPianoRoll" class="tab-btn active">ピアノロール (DAW)</button>
+            <button id="tabScore" class="tab-btn">パート別スコア (記譜)</button>
+          </div>
+          <div id="engineNote" class="engine-note">準備完了</div>
+        </div>
+
+        <div id="stageContainer" class="stage-container">
+          <div id="pianoRollView" class="piano-roll-wrap">
+            <canvas id="pianoRollCanvas"></canvas>
+          </div>
+          <div id="scoreView" class="score-table-wrap" style="display:none;"></div>
+        </div>
+
+        <footer class="bottom-dock">
+          <div id="mixerArea" class="mixer-strip-area"></div>
+          <div class="ai-refine-panel">
+            <div class="card-title"><span>AI微調整プロンプト</span></div>
+            <textarea id="inputRefine" rows="3" placeholder="例：後半をもっと華やかに盛り上げて / 静かなバラード風にして"></textarea>
+            <button id="btnRefine" class="btn btn-primary btn-sm">指示を反映して再生成</button>
+          </div>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <!-- Gemini API設定モーダル -->
+  <div id="apiModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>AIエンジン設定 (Gemini API)</h3>
+      <p>
+        現在はAPIキーなしで動作する<strong>デモモード</strong>です。Gemini APIキーを登録すると、LLMによる管楽器アレンジ生成に切り替わります（キーはこのブラウザのlocalStorageにのみ保存されます）。
+      </p>
+      <div class="field">
+        <label>Gemini API Key</label>
+        <input id="inputApiKey" type="password" placeholder="AIza..." />
+      </div>
+      <div class="field">
+        <label>モデル名</label>
+        <input id="inputApiModel" type="text" value="gemini-2.5-flash" />
+      </div>
+      <div class="modal-actions">
+        <button id="btnClearApiKey" class="btn btn-sm">キーを削除 (デモに戻す)</button>
+        <button id="btnCloseModal" class="btn btn-sm">キャンセル</button>
+        <button id="btnSaveApiKey" class="btn btn-primary btn-sm">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
