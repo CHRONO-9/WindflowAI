@@ -149,10 +149,8 @@ def run_flute_duo_agy(
         f"- 強弱・アーティキュレーション: {articulation}\n"
         f"高速化ルール: ask_question は呼ばず、{read_hint} "
         f"styles.md の移調・音域ルール（Alto Flute は in G / chromatic -5、Bass Flute は 8vb / chromatic -12）に従い、"
-        f"出力は {score_xml_path} の1ファイルだけを作成し、次の1コマンドでパート分割・検証・MuseScore4書き出しを一括完了してください:\n"
-        f'python .agents/skills/flute-duo-arranger/scripts/render_ensemble.py "{score_xml_path}" --level {level}\n'
-        f"最後に `gdrive` CLI を使って Google Drive フォルダ `1fDV826uRQndYAl6P9QQPlNzdGaipvJw8` 配下に `{stem}` フォルダを作成（既存ならそれを使用）し、"
-        f"生成された `*_score.pdf`, `*_flute*.pdf`, `*_score.mp3`, `*_score.mscz`, `*_score.musicxml` をアップロードしてください。"
+        f"出力は {score_xml_path} の1ファイルだけを作成し、次の1コマンドでパート分割・検証・MuseScore4書き出し・Google Drive保存を一括完了してください:\n"
+        f'python .agents/skills/flute-duo-arranger/scripts/render_ensemble.py "{score_xml_path}" --level {level}'
     )
     cmd = [
         agy_exe,

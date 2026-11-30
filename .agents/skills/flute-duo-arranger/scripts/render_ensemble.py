@@ -9,6 +9,7 @@
 import argparse
 import copy
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -154,6 +155,68 @@ def split_parts(score_xml_path: Path) -> list[Path]:
     return out_paths
 
 
+DEFAULT_GDRIVE_PARENT = "1fDV826uRQndYAl6P9QQPlNzdGaipvJw8"
+
+
+def upload_to_gdrive(files: list[Path], folder_name: str, parent_id: str) -> None:
+    """Antigravity / agy 環境の gdrive CLI を使って曲ごとのフォルダへ自動アップロードする"""
+    gdrive_exe = shutil.which("gdrive")
+    if not gdrive_exe:
+        print("[INFO] gdrive CLI が現在のシェル環境にないため Google Drive アップロードをスキップします。")
+        return
+
+    # 既存フォルダ確認
+    ls_proc = subprocess.run(
+        [gdrive_exe, "readonly", "ls", parent_id],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    folder_id = None
+    if ls_proc.returncode == 0:
+        for line in ls_proc.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[1] == folder_name and "folder" in line:
+                folder_id = parts[0]
+                break
+
+    if not folder_id:
+        mk_proc = subprocess.run(
+            [gdrive_exe, "mutate", "mkdir", folder_name, "--parent", parent_id],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+        m = re.search(r"\(ID:\s*([A-Za-z0-9_-]+)\)", mk_proc.stdout or "")
+        if m:
+            folder_id = m.group(1)
+        else:
+            print(f"[WARN] Google Drive フォルダ作成に失敗しました: {(mk_proc.stderr or mk_proc.stdout or '').strip()}")
+            return
+
+    for f in files:
+        if not f.exists():
+            continue
+        up_proc = subprocess.run(
+            [gdrive_exe, "mutate", "upload", str(f), "--parent", folder_id],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        if up_proc.returncode == 0:
+            print(f"[OK] Google Drive 保存完了: {f.name}")
+        else:
+            print(f"[WARN] Google Drive アップロード失敗 ({f.name}): {(up_proc.stderr or up_proc.stdout or '').strip()}")
+
+    print(f"[OK] Google Drive フォルダ: https://drive.google.com/drive/folders/{folder_id}")
+
+
 def run_musescore_export(ms_exe: str, src: Path, dst: Path) -> None:
     proc = subprocess.run(
         [ms_exe, "-o", str(dst), str(src)],
@@ -178,6 +241,8 @@ def main() -> None:
         help="Flute playing level (default: star2)",
     )
     parser.add_argument("--skip-render", action="store_true", help="Skip MuseScore 4 rendering")
+    parser.add_argument("--gdrive-parent", default=DEFAULT_GDRIVE_PARENT, help="Google Drive parent folder ID")
+    parser.add_argument("--no-gdrive", action="store_true", help="Skip Google Drive upload")
     args = parser.parse_args()
 
     score_xml = args.score_xml.resolve()
@@ -215,11 +280,16 @@ def main() -> None:
     for idx, pxml in enumerate(part_xmls, start=1):
         jobs.append((pxml, base_dir / f"{stem_prefix}_flute{idx}.pdf"))
 
+    uploaded_targets: list[Path] = [score_xml]
     for src, dst in jobs:
         run_musescore_export(ms_exe, src, dst)
         if dst.suffix.lower() == ".pdf":
             stamp_difficulty_on_pdf(dst, args.level)
+        uploaded_targets.append(dst)
         print(f"[OK] 書き出し完了: {dst.name}")
+
+    if not args.no_gdrive and args.gdrive_parent:
+        upload_to_gdrive(uploaded_targets, stem_prefix, args.gdrive_parent)
 
 
 if __name__ == "__main__":
