@@ -477,6 +477,13 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(404, {"error": "MP3ファイルが見つかりません。先にアレンジを生成してください。"})
             return
 
+        # 既存の古いMP4・シーン画像を削除し、確実に新規生成させる
+        if out_mp4.exists():
+            out_mp4.unlink()
+        for old_img in scenes_dir.glob("*"):
+            if old_img.is_file():
+                old_img.unlink()
+
         meta_path = target_dir / f"{name}_meta.json"
         if not req_style and meta_path.exists():
             try:
@@ -507,7 +514,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             "-p",
             mv_prompt,
             "--model",
-            "gemini-4-hydrogen-low",
+            "gemini-4-hydrogen-medium",
             "--output-format",
             "json",
             "--dangerously-skip-permissions",
