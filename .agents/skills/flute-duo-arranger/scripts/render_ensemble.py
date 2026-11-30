@@ -66,6 +66,10 @@ def stamp_difficulty_on_pdf(pdf_path: Path, level: str) -> None:
 
         pos = pymupdf.Point(page.rect.width - margin_x - text_w, page.rect.height - margin_y)
         page.insert_text(pos, label, fontname=fontname, fontsize=fontsize, color=(0.2, 0.2, 0.2))
+        try:
+            doc.subset_fonts()
+        except Exception:
+            pass
         tmp_path = pdf_path.with_suffix(".tmp.pdf")
         doc.save(tmp_path, garbage=4, deflate=True)
     finally:

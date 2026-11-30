@@ -158,6 +158,8 @@ def run_flute_duo_agy(
         agy_exe,
         "-p",
         prompt,
+        "--model",
+        "gemini-4-hydrogen-low",
         "--output-format",
         "json",
         "--dangerously-skip-permissions",
@@ -168,7 +170,7 @@ def run_flute_duo_agy(
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=600,
+        timeout=900,
         encoding="utf-8",
         errors="replace",
     )
@@ -361,7 +363,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                 transpose, tempo, chords, articulation,
             )
         except subprocess.TimeoutExpired:
-            self.send_json(504, {"error": "agy の処理がタイムアウトしました（600秒）。"})
+            self.send_json(504, {"error": "agy の処理がタイムアウトしました（900秒）。"})
             return
         except Exception as e:
             self.send_json(500, {"error": f"agy 実行エラー: {e}"})
