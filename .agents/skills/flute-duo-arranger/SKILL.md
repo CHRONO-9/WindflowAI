@@ -99,7 +99,21 @@ python .agents/skills/flute-duo-arranger/scripts/render_ensemble.py "<生成し�
 
 ※ `[WARN]` で推奨音域外の警告が出た場合のみ、`<生成した_score.musicxml>` を調整して再度 `render_ensemble.py` を実行する。
 
-### Step 5: 結果報告と微調整
+### Step 5: Google Drive へのフォルダ分け保存
 
-1. 生成した各ファイル（`.musicxml`、`.mscz`、スコアPDF、各パート譜PDF、リアルMP3）へのクリック可能なファイルリンクを提示する。
+出力完了後、Google Drive の保存先親フォルダ（`1fDV826uRQndYAl6P9QQPlNzdGaipvJw8`）に曲ごとのサブフォルダを作成し、生成ファイルをアップロードする：
+
+1. 親フォルダ内を確認し、同じ曲名フォルダがなければ作成する：
+   ```powershell
+   gdrive readonly ls 1fDV826uRQndYAl6P9QQPlNzdGaipvJw8
+   gdrive mutate mkdir "<曲名>" --parent 1fDV826uRQndYAl6P9QQPlNzdGaipvJw8
+   ```
+2. 生成されたファイル（`*_score.pdf`, `*_flute*.pdf`, `*_score.mp3`, `*_score.mscz`, `*_score.musicxml`）をその曲フォルダへアップロードする：
+   ```powershell
+   gdrive mutate upload "<ファイルパス>" --parent <曲フォルダID>
+   ```
+
+### Step 6: 結果報告と微調整
+
+1. 生成した各ローカルファイルへのクリック可能なリンクと、保存先の Google Drive フォルダ URL（`https://drive.google.com/drive/folders/<曲フォルダID>`）を提示する。
 2. アレンジの要点を簡潔に伝え、パートごとの修正要望があれば対話で調整する。
