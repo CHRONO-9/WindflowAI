@@ -226,6 +226,7 @@ def main() -> None:
     parser.add_argument("--title", default="", help="Song title (optional, auto-read from MusicXML)")
     parser.add_argument("--ensemble", default="", help="Ensemble name (optional, auto-read from meta.json)")
     parser.add_argument("--level", default="", help="Difficulty level star1..star5 (optional, auto-read from meta.json)")
+    parser.add_argument("--gdrive", action="store_true", help="Upload generated MP4 to Google Drive song folder")
     args = parser.parse_args()
 
     mp3_path = args.mp3_path.resolve()
@@ -273,6 +274,11 @@ def main() -> None:
     out_mp4 = args.out.resolve() if args.out else mp3_path.with_suffix(".mp4")
     make_cinematic_video(mp3_path, scene_paths, out_mp4, title=title, ensemble=ensemble, level_label=level_label)
     print(f"[OK] シネマティックMV生成完了: {out_mp4}")
+
+    if args.gdrive:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from render_ensemble import DEFAULT_GDRIVE_PARENT, upload_to_gdrive
+        upload_to_gdrive([out_mp4], stem_base, DEFAULT_GDRIVE_PARENT)
 
 
 if __name__ == "__main__":

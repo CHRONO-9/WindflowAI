@@ -26,7 +26,6 @@ const el = {
   audioBar: document.getElementById('audioBar'),
   audioPlayer: document.getElementById('audioPlayer'),
   btnMakeVideo: document.getElementById('btnMakeVideo'),
-  downloadRow: document.getElementById('downloadRow'),
   emptyState: document.getElementById('emptyState'),
   pdfFrame: document.getElementById('pdfFrame'),
   videoFrame: document.getElementById('videoFrame'),
@@ -182,7 +181,6 @@ function setSelectedFile(file) {
   el.audioPlayer.pause();
   el.videoFrame.pause();
   el.audioBar.style.display = 'none';
-  el.downloadRow.style.display = 'none';
   el.videoFrame.style.display = 'none';
   el.summaryBox.style.display = 'none';
   currentFiles = {};
@@ -219,31 +217,6 @@ function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}, s
   } else {
     el.audioBar.style.display = 'none';
   }
-
-  const downloadItems = [
-    ['score.pdf', '📄 スコア PDF'],
-    ['flute1.pdf', `📄 ${pNames['flute1.pdf'] || 'Flute 1'} PDF`],
-    ['flute2.pdf', `📄 ${pNames['flute2.pdf'] || 'Flute 2'} PDF`],
-    ['flute3.pdf', `📄 ${pNames['flute3.pdf'] || 'Flute 3'} PDF`],
-    ['flute4.pdf', `📄 ${pNames['flute4.pdf'] || 'Flute 4'} PDF`],
-    ['flute5.pdf', `📄 ${pNames['flute5.pdf'] || 'Flute 5'} PDF`],
-    ['score.mscz', '🎵 MuseScore (.mscz)'],
-    ['score.mp3', '🔊 MP3ダウンロード'],
-    ['score.mp4', '🎬 MV動画 (MP4)'],
-    ['score.musicxml', '🎼 MusicXML'],
-  ];
-  el.downloadRow.innerHTML = '';
-  for (const [key, label] of downloadItems) {
-    if (!currentFiles[key]) continue;
-    const a = document.createElement('a');
-    a.href = currentFiles[key];
-    a.download = '';
-    a.target = '_blank';
-    a.className = 'btn btn-sm';
-    a.textContent = label;
-    el.downloadRow.appendChild(a);
-  }
-  el.downloadRow.style.display = el.downloadRow.children.length ? 'flex' : 'none';
 
   const hasPreview = currentFiles['leadsheet.pdf'] || currentFiles['score.pdf'] || currentFiles['flute1.pdf'] || currentFiles['flute2.pdf'] || currentFiles['score.mp4'];
   if (hasPreview) {

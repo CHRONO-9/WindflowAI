@@ -499,8 +499,8 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             f"1. generate_image ツールを4回使い、曲名と曲調に合う「風景・建物・人物・物・動物」などを取り入れた、"
             f"文字・楽譜・透かしを一切含まない美しい16:9のシネマティック画像を4枚生成する。\n"
             f"2. 生成された4枚の画像を {scenes_dir} に scene_01.png 〜 scene_04.png としてコピー（または保存）する。\n"
-            f"3. 次のコマンドを実行して MP4 を書き出す:\n"
-            f'python "{script}" "{mp3_path}" --scenes-dir "{scenes_dir}" --out "{out_mp4}"'
+            f"3. 次のコマンドを実行して MP4 を書き出し、Google Drive フォルダへ保存する:\n"
+            f'python "{script}" "{mp3_path}" --scenes-dir "{scenes_dir}" --out "{out_mp4}" --gdrive'
         )
         cmd = [
             agy_exe,
