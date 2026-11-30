@@ -36,6 +36,7 @@ let selectedPdfFile = null;
 let currentFiles = {};
 let currentArrangementName = '';
 let currentPartNames = {};
+let leadSheetObjectUrl = null;
 
 const ROLE_OPTIONS_BY_ENSEMBLE = {
   '2': [
@@ -169,6 +170,32 @@ function setSelectedFile(file) {
   el.selectedFileName.textContent = `選択中: ${file.name} (${kb} KB)`;
   el.progressStatus.className = 'progress-status';
   el.progressStatus.textContent = '';
+
+  if (leadSheetObjectUrl) {
+    URL.revokeObjectURL(leadSheetObjectUrl);
+    leadSheetObjectUrl = null;
+  }
+  el.audioPlayer.pause();
+  el.videoFrame.pause();
+  el.audioBar.style.display = 'none';
+  el.downloadRow.style.display = 'none';
+  el.videoFrame.style.display = 'none';
+  currentFiles = {};
+
+  if (/\.pdf$/i.test(file.name)) {
+    leadSheetObjectUrl = URL.createObjectURL(file);
+    currentFiles['leadsheet.pdf'] = leadSheetObjectUrl;
+    el.resultTitle.textContent = `プレビュー：リードシート（${file.name}）`;
+    el.emptyState.style.display = 'none';
+    el.pdfTabs.style.display = 'flex';
+    selectPdfTab('leadsheet.pdf');
+  } else {
+    el.pdfTabs.style.display = 'none';
+    el.pdfFrame.style.display = 'none';
+    el.emptyState.style.display = 'grid';
+    el.resultTitle.textContent = `選択中：${file.name}`;
+    el.emptyState.innerHTML = `<div><strong>${file.name}</strong>（${kb} KB）を読み込みました。<br />左側の設定を確認して <strong>「🎼 アレンジ生成（PDF / MP3出力）」</strong> をクリックしてください。</div>`;
+  }
 }
 
 function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
@@ -212,12 +239,12 @@ function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
   }
   el.downloadRow.style.display = el.downloadRow.children.length ? 'flex' : 'none';
 
-  const hasPreview = currentFiles['score.pdf'] || currentFiles['flute1.pdf'] || currentFiles['flute2.pdf'] || currentFiles['score.mp4'];
+  const hasPreview = currentFiles['leadsheet.pdf'] || currentFiles['score.pdf'] || currentFiles['flute1.pdf'] || currentFiles['flute2.pdf'] || currentFiles['score.mp4'];
   if (hasPreview) {
     el.pdfTabs.style.display = 'flex';
     el.pdfTabs.querySelectorAll('.btn-tab').forEach(btn => {
       const k = btn.dataset.key;
-      if (k && k !== 'score.pdf' && k !== 'score.mp4') {
+      if (k && k !== 'score.pdf' && k !== 'score.mp4' && k !== 'leadsheet.pdf') {
         btn.textContent = pNames[k] || k.replace('.pdf', '').replace('flute', 'Flute ');
       }
     });
@@ -246,7 +273,8 @@ function selectPdfTab(key) {
   } else if (currentFiles[key]) {
     el.videoFrame.pause();
     el.videoFrame.style.display = 'none';
-    el.pdfFrame.src = `${currentFiles[key]}?t=${Date.now()}`;
+    const url = currentFiles[key];
+    el.pdfFrame.src = url.startsWith('blob:') ? url : `${url}?t=${Date.now()}`;
     el.pdfFrame.style.display = 'block';
   }
 }
@@ -468,7 +496,11 @@ el.btnGenerateDuo.onclick = async () => {
     el.progressStage.textContent = '完了';
     el.progressStatus.className = 'progress-status ok';
     el.progressStatus.textContent = '✓ 生成が完了しました！右側のプレイヤーとPDFで確認できます。';
-    showResult(data.name || selectedPdfFile.name.replace(/\.(pdf|musicxml|xml|mxl)$/i, ''), data.files || {}, 'score.pdf', data.part_names || {});
+    const resultFiles = { ...(data.files || {}) };
+    if (leadSheetObjectUrl) {
+      resultFiles['leadsheet.pdf'] = leadSheetObjectUrl;
+    }
+    showResult(data.name || selectedPdfFile.name.replace(/\.(pdf|musicxml|xml|mxl)$/i, ''), resultFiles, 'score.pdf', data.part_names || {});
     loadHistory();
   } catch (err) {
     clearInterval(timer);
