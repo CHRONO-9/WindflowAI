@@ -290,6 +290,7 @@ function updateEnsembleDependentOptions() {
   if (key === 'bigband') {
     fillSelect(el.selectTranspose, TRANSPOSE_OPTIONS_BIGBAND);
     fillSelect(el.selectTempo, TEMPO_OPTIONS_BIGBAND);
+    el.selectChords.value = '譜面上にコードネームを表示する';
     if (!BIGBAND_STYLE_PRESETS[el.selectStyle.value]) {
       el.selectStyle.value = 'サミー・ネスティコ風（ベイシー・スウィング）';
     }
@@ -297,6 +298,7 @@ function updateEnsembleDependentOptions() {
   } else {
     fillSelect(el.selectTranspose, TRANSPOSE_OPTIONS_FLUTE);
     fillSelect(el.selectTempo, TEMPO_OPTIONS_FLUTE);
+    el.selectChords.value = 'スタイルに合わせる（ジャズ等は表示 / クラシック等は非表示）';
   }
   el.inputBpm.style.display = el.selectTempo.value === 'custom' ? 'block' : 'none';
 }
