@@ -32,11 +32,15 @@ ENSEMBLE_PRESETS = {
     "flute_bass": (2, "フルート二重奏（Flute + Bass Flute [8vb, 移調-12]）"),
     "flute_alto_bass": (3, "フルート三重奏（Flute + Alto Flute [in G] + Bass Flute [8vb]）"),
     "flute2_alto_bass": (4, "フルート四重奏（Flute 1, Flute 2 + Alto Flute [in G] + Bass Flute [8vb]）"),
+    "bigband": (
+        17,
+        "標準ジャズ・ビッグバンド（Alto Sax 1-2, Tenor Sax 1-2, Baritone Sax, Trumpet 1-4, Trombone 1-3, Bass Trombone, Guitar, Piano, Acoustic Bass, Drum Set）",
+    ),
 }
 
 
-def extract_part_names(score_xml_path: Path) -> dict[str, str]:
-    """_score.musicxml の <part-name> を読み取り flute1.pdf -> パート名 の辞書を返す"""
+def extract_part_names(score_xml_path: Path, files: dict[str, str] | None = None) -> dict[str, str]:
+    """_score.musicxml の <part-name> を読み取り パートPDFキー -> パート名 の辞書を返す"""
     names: dict[str, str] = {}
     if not score_xml_path.exists():
         return names
@@ -44,13 +48,37 @@ def extract_part_names(score_xml_path: Path) -> dict[str, str]:
         root = ET.parse(score_xml_path).getroot()
         part_list = root.find("part-list")
         if part_list is not None:
+            use_part_prefix = bool(files and any(k.startswith("part") for k in files))
             for idx, sp in enumerate(part_list.findall("score-part"), start=1):
                 pname = (sp.findtext("part-name") or "").strip()
                 if pname:
-                    names[f"flute{idx}.pdf"] = pname
+                    key = f"part{idx}.pdf" if use_part_prefix else f"flute{idx}.pdf"
+                    names[key] = pname
     except Exception:
         pass
     return names
+
+
+def collect_arrangement_files(target_dir: Path, stem: str) -> dict[str, str]:
+    files: dict[str, str] = {}
+    fixed_suffixes = (
+        "_score.musicxml",
+        "_score.mscz",
+        "_score.pdf",
+        "_score.mp3",
+        "_score.mp4",
+        "_summary.txt",
+    )
+    for suffix in fixed_suffixes:
+        p = target_dir / f"{stem}{suffix}"
+        if p.exists():
+            files[suffix.lstrip("_")] = f"/arrangements/{stem}/{p.name}"
+    for prefix in ("flute", "part"):
+        for idx in range(1, 21):
+            p = target_dir / f"{stem}_{prefix}{idx}.pdf"
+            if p.exists():
+                files[f"{prefix}{idx}.pdf"] = f"/arrangements/{stem}/{p.name}"
+    return files
 
 
 def find_agy():
@@ -135,7 +163,10 @@ def run_flute_duo_agy(
         if is_xml
         else "入力は PDF のため、内容を正確に読み取ってからアレンジしてください。"
     )
-    is_flexible_melody = any(k in style for k in ("ジャズ", "ボサノバ", "ケルト", "ラグタイム"))
+    is_flexible_melody = any(
+        k in style
+        for k in ("ジャズ", "ボサノバ", "ケルト", "ラグタイム", "ネスティコ", "ベルソン", "ミラー", "グッド", "リッチ", "シュナイダー", "ジョーンズ", "ビッグバンド")
+    )
     melody_rule = (
         "主旋律は原曲の骨格を保ちつつ、このスタイルらしいシンコペーション・フェイク・装飾等の変化を加えて構いません。"
         if is_flexible_melody
@@ -208,26 +239,9 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                     if not d.is_dir():
                         continue
                     stem = d.name
-                    files = {}
-                    suffixes = (
-                        "_score.musicxml",
-                        "_score.mscz",
-                        "_score.pdf",
-                        "_score.mp3",
-                        "_score.mp4",
-                        "_summary.txt",
-                        "_flute1.pdf",
-                        "_flute2.pdf",
-                        "_flute3.pdf",
-                        "_flute4.pdf",
-                        "_flute5.pdf",
-                    )
-                    for suffix in suffixes:
-                        p = d / f"{stem}{suffix}"
-                        if p.exists():
-                            files[suffix.lstrip("_")] = f"/arrangements/{stem}/{p.name}"
+                    files = collect_arrangement_files(d, stem)
                     if files:
-                        part_names = extract_part_names(d / f"{stem}_score.musicxml")
+                        part_names = extract_part_names(d / f"{stem}_score.musicxml", files)
                         sum_p = d / f"{stem}_summary.txt"
                         summary_text = sum_p.read_text(encoding="utf-8", errors="replace").strip() if sum_p.exists() else ""
                         meta_p = d / f"{stem}_meta.json"
@@ -411,24 +425,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             encoding="utf-8",
         )
 
-        files = {}
-        suffixes = (
-            "_score.musicxml",
-            "_score.mscz",
-            "_score.pdf",
-            "_score.mp3",
-            "_score.mp4",
-            "_summary.txt",
-            "_flute1.pdf",
-            "_flute2.pdf",
-            "_flute3.pdf",
-            "_flute4.pdf",
-            "_flute5.pdf",
-        )
-        for suffix in suffixes:
-            p = out_dir / f"{safe_stem}{suffix}"
-            if p.exists():
-                files[suffix.lstrip("_")] = f"/arrangements/{safe_stem}/{p.name}"
+        files = collect_arrangement_files(out_dir, safe_stem)
 
         summary_txt_path = out_dir / f"{safe_stem}_summary.txt"
         if not summary_txt_path.exists():
@@ -438,7 +435,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
         summary_text = summary_txt_path.read_text(encoding="utf-8", errors="replace").strip()
 
         score_xml_path = out_dir / f"{safe_stem}_score.musicxml"
-        part_names = extract_part_names(score_xml_path)
+        part_names = extract_part_names(score_xml_path, files)
         musicxml = score_xml_path.read_text(encoding="utf-8", errors="replace") if score_xml_path.exists() else ""
         self.send_json(
             200,

@@ -36,9 +36,19 @@ def check_file(path: Path, level: str) -> int:
     tree = ET.parse(path)
     root = tree.getroot()
 
+    part_names = {}
+    part_list = root.find("part-list")
+    if part_list is not None:
+        for sp in part_list.findall("score-part"):
+            pid = sp.get("id", "")
+            part_names[pid] = sp.findtext("part-name", pid)
+
     warnings: list[str] = []
     for part in root.findall("part"):
         part_id = part.get("id", "?")
+        pname = part_names.get(part_id, part_id)
+        if "flute" not in pname.lower() and not pname.lower().startswith("fl"):
+            continue
         for measure in part.findall("measure"):
             m_num = measure.get("number", "?")
             for note in measure.findall("note"):

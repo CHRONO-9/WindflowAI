@@ -118,6 +118,11 @@ def split_parts(score_xml_path: Path) -> list[Path]:
     else:
         stem_prefix = score_xml_path.stem
 
+    is_all_flute = all(
+        "flute" in (score_parts[sp].findtext("part-name", "") if sp in score_parts else "").lower()
+        for sp in [p.get("id", f"P{i}") for i, p in enumerate(parts, 1)]
+    ) and len(parts) <= 5
+
     out_paths: list[Path] = []
     for idx, part in enumerate(parts, start=1):
         pid = part.get("id", f"P{idx}")
@@ -134,7 +139,7 @@ def split_parts(score_xml_path: Path) -> list[Path]:
         else:
             sp = ET.SubElement(new_pl, "score-part", {"id": pid})
             pn = ET.SubElement(sp, "part-name")
-            pn.text = f"Flute {idx}"
+            pn.text = f"Part {idx}"
 
         part_copy = copy.deepcopy(part)
         if idx > 1 and first_tempo_dirs:
@@ -148,7 +153,8 @@ def split_parts(score_xml_path: Path) -> list[Path]:
 
         part_root.append(part_copy)
 
-        out_path = score_xml_path.parent / f"{stem_prefix}_flute{idx}.musicxml"
+        prefix_tag = "flute" if is_all_flute else "part"
+        out_path = score_xml_path.parent / f"{stem_prefix}_{prefix_tag}{idx}.musicxml"
         ET.ElementTree(part_root).write(out_path, encoding="utf-8", xml_declaration=True)
         out_paths.append(out_path)
 
@@ -277,8 +283,9 @@ def main() -> None:
         (score_xml, base_dir / f"{stem_prefix}_score.pdf"),
         (score_xml, base_dir / f"{stem_prefix}_score.mp3"),
     ]
-    for idx, pxml in enumerate(part_xmls, start=1):
-        jobs.append((pxml, base_dir / f"{stem_prefix}_flute{idx}.pdf"))
+    for pxml in part_xmls:
+        pdf_dst = pxml.with_suffix(".pdf")
+        jobs.append((pxml, pdf_dst))
 
     uploaded_targets: list[Path] = [score_xml]
     summary_txt = base_dir / f"{stem_prefix}_summary.txt"

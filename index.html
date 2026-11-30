@@ -364,6 +364,9 @@
               <option value="flute_alto_bass">フルート三重奏（Flute + Alto Flute + Bass Flute）</option>
               <option value="flute2_alto_bass">フルート四重奏（Flute 2 + Alto Flute + Bass Flute）</option>
             </optgroup>
+            <optgroup label="ビッグバンド編成（管楽器＋リズム隊）">
+              <option value="bigband">標準ジャズ・ビッグバンド（Sax 5 + Brass 8 + リズム隊）</option>
+            </optgroup>
           </select>
         </div>
 
@@ -385,6 +388,17 @@
               <option value="和風モダン・唱歌アレンジ風">和風モダン・唱歌アレンジ風</option>
               <option value="カフェ・ワルツ / ミュゼット風">カフェ・ワルツ / ミュゼット風</option>
               <option value="ラグタイム / コミカル・軽快風">ラグタイム / コミカル・軽快風</option>
+            </optgroup>
+            <optgroup label="ビッグバンド定番スタイル">
+              <option value="サミー・ネスティコ風（ベイシー・スウィング）">サミー・ネスティコ風（ベイシー・スウィング）</option>
+              <option value="ルイ・ベルソン風（ドライビング / ラテンジャズ）">ルイ・ベルソン風（ドライビング / ラテンジャズ）</option>
+              <option value="ビッグバンド・バラード（エリントン / ベイシー風）">ビッグバンド・バラード（エリントン / ベイシー風）</option>
+              <option value="グレン・ミラー風（クラリネット/サックス・リード）">グレン・ミラー風（クラリネット/サックス・リード）</option>
+              <option value="サド・ジョーンズ / メル・ルイス風（モダン・ビッグバンド）">サド・ジョーンズ / メル・ルイス風（モダン・ビッグバンド）</option>
+              <option value="ゴードン・グッドウィン風（現代ファンク・スウィング）">ゴードン・グッドウィン風（現代ファンク・スウィング）</option>
+              <option value="ベニー・グッドマン風（ホット・スウィング）">ベニー・グッドマン風（ホット・スウィング）</option>
+              <option value="バディ・リッチ風（超高速ショーストッパー）">バディ・リッチ風（超高速ショーストッパー）</option>
+              <option value="マリア・シュナイダー風（オーケストラル・ジャズ）">マリア・シュナイダー風（オーケストラル・ジャズ）</option>
             </optgroup>
           </select>
         </div>
@@ -485,16 +499,7 @@
     <section class="card result-panel">
       <div class="preview-header">
         <div class="card-title" id="resultTitle">プレビュー・ダウンロード</div>
-        <div class="tab-row" id="pdfTabs" style="display:none;">
-          <button class="btn btn-sm btn-tab" data-key="leadsheet.pdf">📄 元リードシート</button>
-          <button class="btn btn-sm btn-tab active" data-key="score.pdf">スコア</button>
-          <button class="btn btn-sm btn-tab" data-key="flute1.pdf">Flute 1</button>
-          <button class="btn btn-sm btn-tab" data-key="flute2.pdf">Flute 2</button>
-          <button class="btn btn-sm btn-tab" data-key="flute3.pdf">Flute 3</button>
-          <button class="btn btn-sm btn-tab" data-key="flute4.pdf">Flute 4</button>
-          <button class="btn btn-sm btn-tab" data-key="flute5.pdf">Flute 5</button>
-          <button class="btn btn-sm btn-tab" data-key="score.mp4">🎬 MV動画</button>
-        </div>
+        <div class="tab-row" id="pdfTabs" style="display:none; flex-wrap:wrap;"></div>
       </div>
 
       <div class="audio-bar" id="audioBar" style="display:none;">
@@ -524,6 +529,6 @@
     </section>
   </main>
 
-  <script type="module" src="./js/duoApp.js?v=15"></script>
+  <script type="module" src="./js/duoApp.js?v=16"></script>
 </body>
 </html>

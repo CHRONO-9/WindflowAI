@@ -82,6 +82,11 @@ const ROLE_OPTIONS_BY_ENSEMBLE = {
     '掛け合い重視（上2声と Alto/Bass の対話・リレー）',
     'セクションごとに主旋律を交代（Flute 1 / 2 / Alto）',
   ],
+  'bigband': [
+    '王道セクション分担（Sax ソリ ＋ Brass ヒット/リード ＋ リズム隊ドライブ）',
+    'Sax vs Brass コール＆レスポンス（セクション間の掛け合い重視）',
+    'ソリスト・フィーチャー（Sax / Tp / Tb / Piano 等が順番にソロを担当）',
+  ],
 };
 
 const STRUCTURE_OPTIONS_BY_ENSEMBLE = {
@@ -138,6 +143,12 @@ const STRUCTURE_OPTIONS_BY_ENSEMBLE = {
     '中間に4声の掛け合い間奏を追加',
     'リードシート通り（リピート・1/2番カッコ準拠）',
   ],
+  'bigband': [
+    '王道ビッグバンド構成（イントロ → テーマ → ソリ → シャウトコーラス → エンディング）',
+    'サミー・ネスティコ風（引き算のテーマ → 厚いシャウトコーラス → 控えめな3音キメ終止）',
+    'ルイ・ベルソン風（ラテン／アップテンポ導入 → 疾走感のある掛け合い＆盛り上げエンディング）',
+    'リードシート通り（リピート・1/2番カッコ準拠）',
+  ],
 };
 
 function updateEnsembleDependentOptions() {
@@ -159,6 +170,10 @@ function updateEnsembleDependentOptions() {
     opt.value = text;
     opt.textContent = text;
     el.selectStructure.appendChild(opt);
+  }
+
+  if (key === 'bigband' && !el.selectStyle.value.includes('ネスティコ') && !el.selectStyle.value.includes('ベルソン') && !el.selectStyle.value.includes('ビッグバンド')) {
+    el.selectStyle.value = 'サミー・ネスティコ風（ベイシー・スウィング）';
   }
 }
 
@@ -201,6 +216,23 @@ function setSelectedFile(file) {
   }
 }
 
+function getOrderedPartKeys(files, partNames) {
+  const keys = [];
+  if (files['leadsheet.pdf']) keys.push(['leadsheet.pdf', '📄 元リードシート']);
+  if (files['score.pdf']) keys.push(['score.pdf', 'スコア']);
+  for (const prefix of ['flute', 'part']) {
+    for (let i = 1; i <= 20; i++) {
+      const k = `${prefix}${i}.pdf`;
+      if (files[k]) {
+        const defaultLbl = prefix === 'flute' ? `Flute ${i}` : `Part ${i}`;
+        keys.push([k, partNames[k] || defaultLbl]);
+      }
+    }
+  }
+  if (files['score.mp4']) keys.push(['score.mp4', '🎬 MV動画']);
+  return keys;
+}
+
 function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}, summaryText = '', styleVal = '') {
   currentArrangementName = title;
   currentFiles = files || {};
@@ -218,18 +250,18 @@ function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}, s
     el.audioBar.style.display = 'none';
   }
 
-  const hasPreview = currentFiles['leadsheet.pdf'] || currentFiles['score.pdf'] || currentFiles['flute1.pdf'] || currentFiles['flute2.pdf'] || currentFiles['score.mp4'];
-  if (hasPreview) {
+  const orderedTabs = getOrderedPartKeys(currentFiles, pNames);
+  if (orderedTabs.length) {
+    el.pdfTabs.innerHTML = '';
+    for (const [k, label] of orderedTabs) {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-sm btn-tab';
+      btn.dataset.key = k;
+      btn.textContent = label;
+      el.pdfTabs.appendChild(btn);
+    }
     el.pdfTabs.style.display = 'flex';
-    el.pdfTabs.querySelectorAll('.btn-tab').forEach(btn => {
-      const k = btn.dataset.key;
-      if (k && k !== 'score.pdf' && k !== 'score.mp4' && k !== 'leadsheet.pdf') {
-        btn.textContent = pNames[k] || k.replace('.pdf', '').replace('flute', 'Flute ');
-      }
-    });
-    const firstKey = currentFiles[initialPdfKey]
-      ? initialPdfKey
-      : (currentFiles['score.pdf'] ? 'score.pdf' : (currentFiles['flute1.pdf'] ? 'flute1.pdf' : 'score.mp4'));
+    const firstKey = currentFiles[initialPdfKey] ? initialPdfKey : orderedTabs[0][0];
     selectPdfTab(firstKey);
   } else {
     el.pdfTabs.style.display = 'none';
@@ -321,14 +353,7 @@ async function loadHistory() {
       btnRow.style.gap = '4px';
 
       const pNames = item.part_names || {};
-      const partChoices = [
-        ['score.pdf', 'スコア'],
-        ['flute1.pdf', pNames['flute1.pdf'] || 'Flute 1'],
-        ['flute2.pdf', pNames['flute2.pdf'] || 'Flute 2'],
-        ['flute3.pdf', pNames['flute3.pdf'] || 'Flute 3'],
-        ['flute4.pdf', pNames['flute4.pdf'] || 'Flute 4'],
-        ['flute5.pdf', pNames['flute5.pdf'] || 'Flute 5'],
-      ];
+      const partChoices = getOrderedPartKeys(item.files, pNames).filter(([k]) => k !== 'leadsheet.pdf' && k !== 'score.mp4');
       for (const [key, label] of partChoices) {
         if (!item.files[key]) continue;
         const b = document.createElement('button');

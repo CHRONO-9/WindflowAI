@@ -115,3 +115,32 @@
 - **役割分担**: リズミカルな掛け合いと、跳躍を含む弾むベースライン（Bass Flute 等）。
 - **ハモリ**: シンコペーションや半音階（クロマチック）なアプローチノートを活かした遊び心のある動き。
 - **アーティキュレーション**: 明確なスタッカート、アクセント、ダイナミクスの急変でコミカルさを出す。
+
+---
+
+## 標準ジャズ・ビッグバンド編成（17パート＋リズム隊）の記譜・スタイル指針
+
+### 楽器構成と移調（MusicXML `<transpose>` / MIDI Program）
+- **Sax Section（5管）**:
+  - `Alto Saxophone 1`, `Alto Saxophone 2`（in Eb: `<diatonic>-5</diatonic><chromatic>-9</chromatic>`, MIDI 66）
+  - `Tenor Saxophone 1`, `Tenor Saxophone 2`（in Bb: `<diatonic>-8</diatonic><chromatic>-14</chromatic>`, MIDI 67）
+  - `Baritone Saxophone`（in Eb: `<diatonic>-12</diatonic><chromatic>-21</chromatic>`, MIDI 68）
+- **Brass Section（8管）**:
+  - `Trumpet 1`〜`Trumpet 4`（in Bb: `<diatonic>-1</diatonic><chromatic>-2</chromatic>`, MIDI 57）
+  - `Trombone 1`〜`Trombone 3`, `Bass Trombone`（in C / ヘ音記号, MIDI 58）
+- **Rhythm Section（4パート）**:
+  - `Guitar`（in C / 8vb `<chromatic>-12</chromatic>`, MIDI 27: コードストローク/コンピング）
+  - `Piano`（大譜表2段, MIDI 1: 左手シェルボイシング＋右手コンピング）
+  - `Acoustic Bass`（in C / ヘ音記号 / 8vb `<chromatic>-12</chromatic>`, MIDI 33: 4ビート・ウォーキングベース / ラテンベース）
+  - `Drum Set`（パーカッション譜表 / MIDI channel 10: スウィングライド、2&4拍ハイハット、キメのクラッシュ＆キック）
+
+### ビッグバンド定番スタイル指針
+- **サミー・ネスティコ風（ベイシー・スウィング）**: 引き算の美学（スペース）を活かし、Sax ソリの美しい 4-way close / Drop-2 ハーモニー、ブラスの歯切れよいショートヒット、ラストは控えめな3音キメ終止。
+- **ルイ・ベルソン風（ドライビング / ラテンジャズ）**: 推進力のあるアップテンポ・スウィングやアフロキューバン／サンバのリズムセクション、鋭いシンコペーションの掛け合い。
+- **ビッグバンド・バラード（エリントン / ベイシー風）**: 7th・9th・13th を含む温かいクローズド・ボイシングで歌い上げる。
+- **グレン・ミラー風**: Flute/Clarinet/Alto Sax をトップに据えた甘い5声クローズド・ハーモニー。
+- **サド・ジョーンズ / メル・ルイス風**: ♯9・♭13・♯11 等のテンションを多用した都会的ボイシングと緻密なソリ。
+- **ゴードン・グッドウィン風**: 16ビート・ファンクとスウィングを融合させたキャッチーなリフと迫力のシャウトコーラス。
+- **ベニー・グッドマン風**: 1930年代ダンスバンドの軽快な4ビートと明確な Sax ⇄ Brass コール＆レスポンス。
+- **バディ・リッチ風**: 超高速アップテンポ、キレのあるユニゾン・パッセージと派手なブラス・ヒットの連続。
+- **マリア・シュナイダー風**: 透明感のある浮遊和音と対位法的な重なりを重視したオーケストラル・ジャズ。
