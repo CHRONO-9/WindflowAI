@@ -188,6 +188,74 @@ const TEMPO_OPTIONS_BIGBAND = [
   ['custom', 'BPMを指定...'],
 ];
 
+const BIGBAND_STYLE_PRESETS = {
+  'サミー・ネスティコ風（ベイシー・スウィング）': {
+    role: '王道セクション分担（Sax ソリ ＋ Brass ヒット/リード ＋ リズム隊ドライブ）',
+    structure: 'サミー・ネスティコ風（引き算のテーマ → 厚いシャウトコーラス → 控えめな3音キメ終止）',
+    transpose: 'ビッグバンド最適キーへ自動移調（Bb / Eb / F / Ab / C を優先）',
+    tempo: 'ベイシー・ミディアム・スウィング（♩= 108〜126）',
+  },
+  'ルイ・ベルソン風（ドライビング / ラテンジャズ）': {
+    role: 'ソリスト・フィーチャー（Sax / Tp / Tb / Piano 等が順番にソロを担当）',
+    structure: 'ルイ・ベルソン風（ラテン／アップテンポ導入 → 疾走感のある掛け合い＆盛り上げエンディング）',
+    transpose: '変ホ長調 / ハ短調（Eb / Cm：Tp=F, AltoSax=C）へ移調',
+    tempo: 'アップテンポ / ショーストッパー（♩= 184〜210）',
+  },
+  'ビッグバンド・バラード（エリントン / ベイシー風）': {
+    role: '王道セクション分担（Sax ソリ ＋ Brass ヒット/リード ＋ リズム隊ドライブ）',
+    structure: '王道ビッグバンド構成（イントロ → テーマ → ソリ → シャウトコーラス → エンディング）',
+    transpose: 'ヘ長調 / ニ短調（F / Dm：Tp=G, AltoSax=D）へ移調',
+    tempo: 'ビッグバンド・バラード（♩= 60〜76）',
+  },
+  'グレン・ミラー風（クラリネット/サックス・リード）': {
+    role: '王道セクション分担（Sax ソリ ＋ Brass ヒット/リード ＋ リズム隊ドライブ）',
+    structure: '王道ビッグバンド構成（イントロ → テーマ → ソリ → シャウトコーラス → エンディング）',
+    transpose: '変ロ長調 / ト短調（Bb / Gm：Tp=C, AltoSax=G）へ移調',
+    tempo: 'ベイシー・ミディアム・スウィング（♩= 108〜126）',
+  },
+  'サド・ジョーンズ / メル・ルイス風（モダン・ビッグバンド）': {
+    role: 'Sax vs Brass コール＆レスポンス（セクション間の掛け合い重視）',
+    structure: '王道ビッグバンド構成（イントロ → テーマ → ソリ → シャウトコーラス → エンディング）',
+    transpose: 'ビッグバンド最適キーへ自動移調（Bb / Eb / F / Ab / C を優先）',
+    tempo: 'ブライト・スウィング（♩= 144〜168）',
+  },
+  'ゴードン・グッドウィン風（現代ファンク・スウィング）': {
+    role: 'Sax vs Brass コール＆レスポンス（セクション間の掛け合い重視）',
+    structure: 'ルイ・ベルソン風（ラテン／アップテンポ導入 → 疾走感のある掛け合い＆盛り上げエンディング）',
+    transpose: '変ホ長調 / ハ短調（Eb / Cm：Tp=F, AltoSax=C）へ移調',
+    tempo: 'ブライト・スウィング（♩= 144〜168）',
+  },
+  'ベニー・グッドマン風（ホット・スウィング）': {
+    role: 'Sax vs Brass コール＆レスポンス（セクション間の掛け合い重視）',
+    structure: '王道ビッグバンド構成（イントロ → テーマ → ソリ → シャウトコーラス → エンディング）',
+    transpose: '変ロ長調 / ト短調（Bb / Gm：Tp=C, AltoSax=G）へ移調',
+    tempo: 'ブライト・スウィング（♩= 144〜168）',
+  },
+  'バディ・リッチ風（超高速ショーストッパー）': {
+    role: 'ソリスト・フィーチャー（Sax / Tp / Tb / Piano 等が順番にソロを担当）',
+    structure: 'ルイ・ベルソン風（ラテン／アップテンポ導入 → 疾走感のある掛け合い＆盛り上げエンディング）',
+    transpose: 'ビッグバンド最適キーへ自動移調（Bb / Eb / F / Ab / C を優先）',
+    tempo: 'アップテンポ / ショーストッパー（♩= 184〜210）',
+  },
+  'マリア・シュナイダー風（オーケストラル・ジャズ）': {
+    role: '王道セクション分担（Sax ソリ ＋ Brass ヒット/リード ＋ リズム隊ドライブ）',
+    structure: '王道ビッグバンド構成（イントロ → テーマ → ソリ → シャウトコーラス → エンディング）',
+    transpose: 'ビッグバンド最適キーへ自動移調（Bb / Eb / F / Ab / C を優先）',
+    tempo: 'ビッグバンド・バラード（♩= 60〜76）',
+  },
+};
+
+function applyBigBandStyleLink() {
+  if (el.selectEnsembleSize.value !== 'bigband') return;
+  const preset = BIGBAND_STYLE_PRESETS[el.selectStyle.value];
+  if (!preset) return;
+  el.selectRole.value = preset.role;
+  el.selectStructure.value = preset.structure;
+  el.selectTranspose.value = preset.transpose;
+  el.selectTempo.value = preset.tempo;
+  el.inputBpm.style.display = el.selectTempo.value === 'custom' ? 'block' : 'none';
+}
+
 function fillSelect(selectEl, pairs) {
   selectEl.innerHTML = '';
   for (const [val, label] of pairs) {
@@ -222,9 +290,10 @@ function updateEnsembleDependentOptions() {
   if (key === 'bigband') {
     fillSelect(el.selectTranspose, TRANSPOSE_OPTIONS_BIGBAND);
     fillSelect(el.selectTempo, TEMPO_OPTIONS_BIGBAND);
-    if (!el.selectStyle.value.includes('ネスティコ') && !el.selectStyle.value.includes('ベルソン') && !el.selectStyle.value.includes('ビッグバンド')) {
+    if (!BIGBAND_STYLE_PRESETS[el.selectStyle.value]) {
       el.selectStyle.value = 'サミー・ネスティコ風（ベイシー・スウィング）';
     }
+    applyBigBandStyleLink();
   } else {
     fillSelect(el.selectTranspose, TRANSPOSE_OPTIONS_FLUTE);
     fillSelect(el.selectTempo, TEMPO_OPTIONS_FLUTE);
@@ -593,6 +662,7 @@ el.btnGenerateDuo.onclick = async () => {
 };
 
 el.selectEnsembleSize.onchange = updateEnsembleDependentOptions;
+el.selectStyle.onchange = applyBigBandStyleLink;
 el.selectTempo.onchange = () => {
   el.inputBpm.style.display = el.selectTempo.value === 'custom' ? 'block' : 'none';
 };
