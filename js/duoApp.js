@@ -387,8 +387,8 @@ el.btnMakeVideo.onclick = async () => {
 
     currentFiles['score.mp4'] = data.video;
     showResult(currentArrangementName, currentFiles, 'score.mp4', currentPartNames, el.summaryText.textContent, currentStyle);
-    el.progressStatus.className = 'progress-status ok';
-    el.progressStatus.textContent = '✓ ミュージックビデオ（MP4）が完成しました！';
+    el.progressStatus.className = data.warning ? 'progress-status' : 'progress-status ok';
+    el.progressStatus.textContent = data.warning ? `⚠ ${data.warning}` : '✓ ミュージックビデオ（MP4）が完成しました！';
     loadHistory();
   } catch (err) {
     el.progressStatus.className = 'progress-status error';

@@ -84,7 +84,66 @@ def create_intro_overlay(out_path: Path, title: str, ensemble: str, level_label:
         draw.text((x1 + pad_x, y1 + pad_y - 2), level_label, fill=(253, 224, 71, 255), font=f_diff)
 
     overlay.save(out_path, "PNG")
-    return out_path
+    return out
+
+
+def render_fallback_scenes(scenes_dir: Path, style: str) -> list[Path]:
+    """AI画像生成がクォータ上限等で利用できない場合の、曲調別フォールバック風景シーン4枚"""
+    import math
+    import random
+
+    W, H = 1920, 1080
+    rng = random.Random(hash(style) & 0xFFFFFFFF)
+    palettes = {
+        "和風": [((24, 16, 30), (88, 44, 68), (244, 162, 184)), ((18, 22, 38), (54, 68, 96), (251, 207, 232))],
+        "ジャズ": [((22, 14, 10), (92, 52, 24), (245, 158, 11)), ((14, 16, 26), (48, 36, 54), (251, 191, 36))],
+        "ボサノバ": [((10, 28, 34), (24, 92, 88), (45, 212, 191)), ((16, 32, 48), (42, 88, 110), (251, 191, 36))],
+        "ケルト": [((10, 26, 20), (28, 76, 56), (110, 231, 183)), ((14, 24, 36), (38, 68, 84), (56, 189, 248))],
+    }
+    default_pal = [((13, 18, 34), (42, 62, 104), (125, 211, 252)), ((18, 16, 36), (68, 48, 96), (196, 181, 253))]
+    chosen = default_pal
+    for k, v in palettes.items():
+        if k in style:
+            chosen = v
+            break
+
+    out_paths: list[Path] = []
+    for idx in range(4):
+        top_c, bot_c, acc_c = chosen[idx % len(chosen)]
+        img = Image.new("RGB", (W, H))
+        draw = ImageDraw.Draw(img)
+        for y in range(H):
+            t = y / (H - 1)
+            c = tuple(int(top_c[j] + (bot_c[j] - top_c[j]) * t) for j in range(3))
+            draw.line([(0, y), (W, y)], fill=c)
+
+        # 柔らかいボケ光（星・木漏れ日・灯り）
+        overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(overlay)
+        for _ in range(35):
+            cx = rng.randint(60, W - 60)
+            cy = rng.randint(60, int(H * 0.72))
+            rad = rng.randint(8, 55)
+            alpha = rng.randint(25, 85)
+            odraw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(*acc_c, alpha))
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        draw = ImageDraw.Draw(img)
+
+        # 遠景・中景・近景の山並みシルエット
+        for layer, (base_y, amp, shade) in enumerate([(0.62, 70, 0.45), (0.72, 50, 0.28), (0.82, 35, 0.14)]):
+            pts = [(0, H)]
+            phase = idx * 1.4 + layer * 2.1
+            for x in range(0, W + 40, 40):
+                yy = int(H * base_y - amp * (0.5 + 0.5 * math.sin(x * 0.003 + phase)) - (amp * 0.4) * math.cos(x * 0.007 - phase))
+                pts.append((x, yy))
+            pts.append((W, H))
+            col = tuple(int(bot_c[j] * shade) for j in range(3))
+            draw.polygon(pts, fill=col)
+
+        p = scenes_dir / f"fallback_{idx + 1:02d}.png"
+        img.save(p, "PNG")
+        out_paths.append(p)
+    return out_paths_path
 
 
 def find_ffmpeg() -> str:
@@ -124,6 +183,65 @@ def prepare_hd_scenes(scene_paths: list[Path], tmp_dir: Path) -> list[Path]:
             fitted.save(dst, "PNG")
             out.append(dst)
     return out
+
+
+def render_fallback_scenes(scenes_dir: Path, style: str) -> list[Path]:
+    """AI画像生成がクォータ上限等で利用できない場合の、曲調別フォールバック風景シーン4枚"""
+    import math
+    import random
+
+    W, H = 1920, 1080
+    rng = random.Random(hash(style) & 0xFFFFFFFF)
+    palettes = {
+        "和風": [((24, 16, 30), (88, 44, 68), (244, 162, 184)), ((18, 22, 38), (54, 68, 96), (251, 207, 232))],
+        "ジャズ": [((22, 14, 10), (92, 52, 24), (245, 158, 11)), ((14, 16, 26), (48, 36, 54), (251, 191, 36))],
+        "ボサノバ": [((10, 28, 34), (24, 92, 88), (45, 212, 191)), ((16, 32, 48), (42, 88, 110), (251, 191, 36))],
+        "ケルト": [((10, 26, 20), (28, 76, 56), (110, 231, 183)), ((14, 24, 36), (38, 68, 84), (56, 189, 248))],
+    }
+    default_pal = [((13, 18, 34), (42, 62, 104), (125, 211, 252)), ((18, 16, 36), (68, 48, 96), (196, 181, 253))]
+    chosen = default_pal
+    for k, v in palettes.items():
+        if k in style:
+            chosen = v
+            break
+
+    out_paths: list[Path] = []
+    for idx in range(4):
+        top_c, bot_c, acc_c = chosen[idx % len(chosen)]
+        img = Image.new("RGB", (W, H))
+        draw = ImageDraw.Draw(img)
+        for y in range(H):
+            t = y / (H - 1)
+            c = tuple(int(top_c[j] + (bot_c[j] - top_c[j]) * t) for j in range(3))
+            draw.line([(0, y), (W, y)], fill=c)
+
+        # 柔らかいボケ光（星・木漏れ日・灯り）
+        overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(overlay)
+        for _ in range(35):
+            cx = rng.randint(60, W - 60)
+            cy = rng.randint(60, int(H * 0.72))
+            rad = rng.randint(8, 55)
+            alpha = rng.randint(25, 85)
+            odraw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(*acc_c, alpha))
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        draw = ImageDraw.Draw(img)
+
+        # 遠景・中景・近景の山並みシルエット
+        for layer, (base_y, amp, shade) in enumerate([(0.62, 70, 0.45), (0.72, 50, 0.28), (0.82, 35, 0.14)]):
+            pts = [(0, H)]
+            phase = idx * 1.4 + layer * 2.1
+            for x in range(0, W + 40, 40):
+                yy = int(H * base_y - amp * (0.5 + 0.5 * math.sin(x * 0.003 + phase)) - (amp * 0.4) * math.cos(x * 0.007 - phase))
+                pts.append((x, yy))
+            pts.append((W, H))
+            col = tuple(int(bot_c[j] * shade) for j in range(3))
+            draw.polygon(pts, fill=col)
+
+        p = scenes_dir / f"fallback_{idx + 1:02d}.png"
+        img.save(p, "PNG")
+        out_paths.append(p)
+    return out_paths
 
 
 def make_cinematic_video(
@@ -215,7 +333,66 @@ def make_cinematic_video(
             detail = (proc.stderr or proc.stdout or "").strip()[-500:]
             raise RuntimeError(f"MP4 書き出し失敗: {detail}")
 
-    return out_mp4
+    return out
+
+
+def render_fallback_scenes(scenes_dir: Path, style: str) -> list[Path]:
+    """AI画像生成がクォータ上限等で利用できない場合の、曲調別フォールバック風景シーン4枚"""
+    import math
+    import random
+
+    W, H = 1920, 1080
+    rng = random.Random(hash(style) & 0xFFFFFFFF)
+    palettes = {
+        "和風": [((24, 16, 30), (88, 44, 68), (244, 162, 184)), ((18, 22, 38), (54, 68, 96), (251, 207, 232))],
+        "ジャズ": [((22, 14, 10), (92, 52, 24), (245, 158, 11)), ((14, 16, 26), (48, 36, 54), (251, 191, 36))],
+        "ボサノバ": [((10, 28, 34), (24, 92, 88), (45, 212, 191)), ((16, 32, 48), (42, 88, 110), (251, 191, 36))],
+        "ケルト": [((10, 26, 20), (28, 76, 56), (110, 231, 183)), ((14, 24, 36), (38, 68, 84), (56, 189, 248))],
+    }
+    default_pal = [((13, 18, 34), (42, 62, 104), (125, 211, 252)), ((18, 16, 36), (68, 48, 96), (196, 181, 253))]
+    chosen = default_pal
+    for k, v in palettes.items():
+        if k in style:
+            chosen = v
+            break
+
+    out_paths: list[Path] = []
+    for idx in range(4):
+        top_c, bot_c, acc_c = chosen[idx % len(chosen)]
+        img = Image.new("RGB", (W, H))
+        draw = ImageDraw.Draw(img)
+        for y in range(H):
+            t = y / (H - 1)
+            c = tuple(int(top_c[j] + (bot_c[j] - top_c[j]) * t) for j in range(3))
+            draw.line([(0, y), (W, y)], fill=c)
+
+        # 柔らかいボケ光（星・木漏れ日・灯り）
+        overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(overlay)
+        for _ in range(35):
+            cx = rng.randint(60, W - 60)
+            cy = rng.randint(60, int(H * 0.72))
+            rad = rng.randint(8, 55)
+            alpha = rng.randint(25, 85)
+            odraw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(*acc_c, alpha))
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        draw = ImageDraw.Draw(img)
+
+        # 遠景・中景・近景の山並みシルエット
+        for layer, (base_y, amp, shade) in enumerate([(0.62, 70, 0.45), (0.72, 50, 0.28), (0.82, 35, 0.14)]):
+            pts = [(0, H)]
+            phase = idx * 1.4 + layer * 2.1
+            for x in range(0, W + 40, 40):
+                yy = int(H * base_y - amp * (0.5 + 0.5 * math.sin(x * 0.003 + phase)) - (amp * 0.4) * math.cos(x * 0.007 - phase))
+                pts.append((x, yy))
+            pts.append((W, H))
+            col = tuple(int(bot_c[j] * shade) for j in range(3))
+            draw.polygon(pts, fill=col)
+
+        p = scenes_dir / f"fallback_{idx + 1:02d}.png"
+        img.save(p, "PNG")
+        out_paths.append(p)
+    return out_paths
 
 
 def main() -> None:
@@ -226,6 +403,8 @@ def main() -> None:
     parser.add_argument("--title", default="", help="Song title (optional, auto-read from MusicXML)")
     parser.add_argument("--ensemble", default="", help="Ensemble name (optional, auto-read from meta.json)")
     parser.add_argument("--level", default="", help="Difficulty level star1..star5 (optional, auto-read from meta.json)")
+    parser.add_argument("--style", default="", help="Mood/style for fallback scenes")
+    parser.add_argument("--allow-fallback", action="store_true", help="Generate atmospheric fallback scenes if scenes-dir is empty")
     parser.add_argument("--gdrive", action="store_true", help="Upload generated MP4 to Google Drive song folder")
     args = parser.parse_args()
 
@@ -235,9 +414,12 @@ def main() -> None:
         sys.exit(2)
 
     scenes_dir = args.scenes_dir.resolve()
+    scenes_dir.mkdir(parents=True, exist_ok=True)
     scene_paths = sorted(
         list(scenes_dir.glob("*.png")) + list(scenes_dir.glob("*.jpg")) + list(scenes_dir.glob("*.jpeg")) + list(scenes_dir.glob("*.webp"))
     )
+    if not scene_paths and args.allow_fallback:
+        scene_paths = render_fallback_scenes(scenes_dir, args.style or "クラシック")
     if not scene_paths:
         print(f"[ERROR] No scene images found in: {scenes_dir}", file=sys.stderr)
         sys.exit(3)

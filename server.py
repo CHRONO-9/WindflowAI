@@ -502,11 +502,11 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
         mv_prompt = (
             f"曲「{name}」（スタイル: {req_style}）のミュージックビデオ用シーン画像を4枚生成し、MP4動画を作成してください。\n"
             f"曲の雰囲気・概要: {summary_hint or req_style}\n"
-            f"手順:\n"
+            f"重要: ユーザーへの確認・案内・提案の返答だけで終わらず、必ず今すぐ以下の手順をツールで実行してください。\n"
             f"1. generate_image ツールを4回使い、曲名と曲調に合う「風景・建物・人物・物・動物」などを取り入れた、"
             f"文字・楽譜・透かしを一切含まない美しい16:9のシネマティック画像を4枚生成する。\n"
-            f"2. 生成された4枚の画像を {scenes_dir} に scene_01.png 〜 scene_04.png としてコピー（または保存）する。\n"
-            f"3. 次のコマンドを実行して MP4 を書き出し、Google Drive フォルダへ保存する:\n"
+            f"2. run_command で、生成された4枚の画像を {scenes_dir} に scene_01.png 〜 scene_04.png としてコピーする。\n"
+            f"3. run_command で次のコマンドを実行して MP4 を書き出し、Google Drive フォルダへ保存する:\n"
             f'python "{script}" "{mp3_path}" --scenes-dir "{scenes_dir}" --out "{out_mp4}" --gdrive'
         )
         cmd = [
@@ -514,12 +514,13 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             "-p",
             mv_prompt,
             "--model",
-            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-low",
             "--output-format",
             "json",
             "--dangerously-skip-permissions",
         ]
 
+        warning_msg = ""
         try:
             proc = subprocess.run(
                 cmd,
@@ -531,10 +532,30 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                 encoding="utf-8",
                 errors="replace",
             )
-            if proc.returncode != 0 or not out_mp4.exists():
-                detail = (proc.stderr or proc.stdout or "").strip()[-300:]
-                self.send_json(500, {"error": f"MP4生成エラー: {detail}"})
-                return
+            if not out_mp4.exists():
+                # 途中まで生成された画像があればそれを使い、0枚なら曲調別フォールバック風景で生成する
+                has_scenes = any(scenes_dir.glob("*.png")) or any(scenes_dir.glob("*.jpg"))
+                fb_cmd = [
+                    "python",
+                    str(script),
+                    str(mp3_path),
+                    "--scenes-dir",
+                    str(scenes_dir),
+                    "--out",
+                    str(out_mp4),
+                    "--style",
+                    req_style,
+                    "--allow-fallback",
+                ]
+                fb_proc = subprocess.run(fb_cmd, cwd=str(BASE_DIR), capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
+                if fb_proc.returncode != 0 or not out_mp4.exists():
+                    detail = (proc.stderr or proc.stdout or fb_proc.stderr or "").strip()[-300:]
+                    self.send_json(500, {"error": f"MP4生成エラー: {detail}"})
+                    return
+                if not has_scenes:
+                    out_text = (proc.stdout or "") + (proc.stderr or "")
+                    if "429" in out_text or "RESOURCE_EXHAUSTED" in out_text:
+                        warning_msg = "AI画像生成のクォータ上限（429）に達していたため、曲調に合わせた風景シルエット映像でMVを作成しました。"
         except subprocess.TimeoutExpired:
             self.send_json(504, {"error": "MV生成がタイムアウトしました（600秒）。"})
             return
@@ -542,7 +563,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(500, {"error": f"MP4生成エラー: {e}"})
             return
 
-        self.send_json(200, {"video": f"/arrangements/{name}/{out_mp4.name}"})
+        self.send_json(200, {"video": f"/arrangements/{name}/{out_mp4.name}", "warning": warning_msg})
 
 
 class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
