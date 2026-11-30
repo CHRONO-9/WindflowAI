@@ -14,12 +14,12 @@ if (-not $py) {
     exit 1
 }
 Write-Host "[1/3] Python 確認OK: $($py.Source)" -ForegroundColor Green
-Write-Host "      pymupdf を確認/インストール中..."
-python -c "import pymupdf" 2>$null
+Write-Host "      pymupdf / imageio-ffmpeg を確認/インストール中..."
+python -c "import pymupdf, imageio_ffmpeg" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    pip install pymupdf
+    pip install pymupdf imageio-ffmpeg
 } else {
-    Write-Host "      pymupdf は既に導入済みです。" -ForegroundColor Green
+    Write-Host "      pymupdf / imageio-ffmpeg は既に導入済みです。" -ForegroundColor Green
 }
 
 # 2. MuseScore 4 チェック

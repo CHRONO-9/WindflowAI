@@ -204,6 +204,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                         "_score.mscz",
                         "_score.pdf",
                         "_score.mp3",
+                        "_score.mp4",
                         "_flute1.pdf",
                         "_flute2.pdf",
                         "_flute3.pdf",
@@ -257,6 +258,9 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/arrange-duo":
             self.handle_arrange_duo()
+            return
+        if self.path == "/api/make-video":
+            self.handle_make_video()
             return
         if self.path != "/api/omr":
             self.send_json(404, {"error": "Not Found"})
@@ -369,6 +373,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             "_score.mscz",
             "_score.pdf",
             "_score.mp3",
+            "_score.mp4",
             "_flute1.pdf",
             "_flute2.pdf",
             "_flute3.pdf",
@@ -383,7 +388,48 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
         score_xml_path = out_dir / f"{safe_stem}_score.musicxml"
         part_names = extract_part_names(score_xml_path)
         musicxml = score_xml_path.read_text(encoding="utf-8", errors="replace") if score_xml_path.exists() else ""
-        self.send_json(200, {"files": files, "part_names": part_names, "musicxml": musicxml, "summary": agent_reply})
+        self.send_json(200, {"name": safe_stem, "files": files, "part_names": part_names, "musicxml": musicxml, "summary": agent_reply})
+
+    def handle_make_video(self):
+        content_len = int(self.headers.get("Content-Length", "0"))
+        if content_len <= 0 or content_len > 1024 * 1024:
+            self.send_json(400, {"error": "リクエストサイズが不正です。"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(content_len).decode("utf-8"))
+            name = str(payload.get("name", "")).strip()
+        except Exception as e:
+            self.send_json(400, {"error": f"JSONパースエラー: {e}"})
+            return
+
+        if not name or "/" in name or "\\" in name or ".." in name:
+            self.send_json(400, {"error": "不正なアレンジ名です。"})
+            return
+
+        target_dir = ARRANGEMENTS_DIR / name
+        mp3_path = target_dir / f"{name}_score.mp3"
+        pdf_path = target_dir / f"{name}_score.pdf"
+        out_mp4 = target_dir / f"{name}_score.mp4"
+        if not mp3_path.exists():
+            self.send_json(404, {"error": "MP3ファイルが見つかりません。先にアレンジを生成してください。"})
+            return
+
+        script = BASE_DIR / ".agents" / "skills" / "flute-duo-arranger" / "scripts" / "make_music_video.py"
+        cmd = [sys.executable if "sys" in globals() else "python", str(script), str(mp3_path), "--out", str(out_mp4)]
+        if pdf_path.exists():
+            cmd.extend(["--pdf", str(pdf_path)])
+
+        try:
+            proc = subprocess.run(cmd, cwd=str(BASE_DIR), capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
+            if proc.returncode != 0 or not out_mp4.exists():
+                detail = (proc.stderr or proc.stdout or "").strip()[-300:]
+                self.send_json(500, {"error": f"MP4生成エラー: {detail}"})
+                return
+        except Exception as e:
+            self.send_json(500, {"error": f"MP4生成エラー: {e}"})
+            return
+
+        self.send_json(200, {"video": f"/arrangements/{name}/{out_mp4.name}"})
 
 
 class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):

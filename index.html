@@ -492,12 +492,14 @@
           <button class="btn btn-sm btn-tab" data-key="flute3.pdf">Flute 3</button>
           <button class="btn btn-sm btn-tab" data-key="flute4.pdf">Flute 4</button>
           <button class="btn btn-sm btn-tab" data-key="flute5.pdf">Flute 5</button>
+          <button class="btn btn-sm btn-tab" data-key="score.mp4">🎬 MV動画</button>
         </div>
       </div>
 
       <div class="audio-bar" id="audioBar" style="display:none;">
         <span style="font-size:12px; font-weight:700; color:var(--accent);">MP3試聴</span>
         <audio id="audioPlayer" controls></audio>
+        <button id="btnMakeVideo" class="btn btn-sm" style="white-space:nowrap;">🎬 MV作成 (MP4)</button>
       </div>
 
       <div class="download-row" id="downloadRow" style="display:none;"></div>
@@ -511,9 +513,10 @@
       </div>
 
       <iframe id="pdfFrame" class="pdf-frame" style="display:none;" title="楽譜PDFプレビュー"></iframe>
+      <video id="videoFrame" class="pdf-frame" controls style="display:none; background:#000;"></video>
     </section>
   </main>
 
-  <script type="module" src="./js/duoApp.js?v=10"></script>
+  <script type="module" src="./js/duoApp.js?v=11"></script>
 </body>
 </html>

@@ -25,13 +25,17 @@ const el = {
   pdfTabs: document.getElementById('pdfTabs'),
   audioBar: document.getElementById('audioBar'),
   audioPlayer: document.getElementById('audioPlayer'),
+  btnMakeVideo: document.getElementById('btnMakeVideo'),
   downloadRow: document.getElementById('downloadRow'),
   emptyState: document.getElementById('emptyState'),
   pdfFrame: document.getElementById('pdfFrame'),
+  videoFrame: document.getElementById('videoFrame'),
 };
 
 let selectedPdfFile = null;
 let currentFiles = {};
+let currentArrangementName = '';
+let currentPartNames = {};
 
 const ROLE_OPTIONS_BY_ENSEMBLE = {
   '2': [
@@ -168,14 +172,17 @@ function setSelectedFile(file) {
 }
 
 function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
+  currentArrangementName = title;
   currentFiles = files || {};
-  const pNames = partNames || {};
+  currentPartNames = partNames || {};
+  const pNames = currentPartNames;
   el.resultTitle.textContent = `プレビュー・ダウンロード：${title}`;
   el.emptyState.style.display = 'none';
 
   if (currentFiles['score.mp3']) {
     el.audioPlayer.src = `${currentFiles['score.mp3']}?t=${Date.now()}`;
     el.audioBar.style.display = 'flex';
+    el.btnMakeVideo.style.display = 'inline-flex';
   } else {
     el.audioBar.style.display = 'none';
   }
@@ -189,6 +196,7 @@ function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
     ['flute5.pdf', `📄 ${pNames['flute5.pdf'] || 'Flute 5'} PDF`],
     ['score.mscz', '🎵 MuseScore (.mscz)'],
     ['score.mp3', '🔊 MP3ダウンロード'],
+    ['score.mp4', '🎬 MV動画 (MP4)'],
     ['score.musicxml', '🎼 MusicXML'],
   ];
   el.downloadRow.innerHTML = '';
@@ -204,22 +212,23 @@ function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
   }
   el.downloadRow.style.display = el.downloadRow.children.length ? 'flex' : 'none';
 
-  const hasPdf = currentFiles['score.pdf'] || currentFiles['flute1.pdf'] || currentFiles['flute2.pdf'];
-  if (hasPdf) {
+  const hasPreview = currentFiles['score.pdf'] || currentFiles['flute1.pdf'] || currentFiles['flute2.pdf'] || currentFiles['score.mp4'];
+  if (hasPreview) {
     el.pdfTabs.style.display = 'flex';
     el.pdfTabs.querySelectorAll('.btn-tab').forEach(btn => {
       const k = btn.dataset.key;
-      if (k && k !== 'score.pdf') {
+      if (k && k !== 'score.pdf' && k !== 'score.mp4') {
         btn.textContent = pNames[k] || k.replace('.pdf', '').replace('flute', 'Flute ');
       }
     });
     const firstKey = currentFiles[initialPdfKey]
       ? initialPdfKey
-      : (currentFiles['score.pdf'] ? 'score.pdf' : (currentFiles['flute1.pdf'] ? 'flute1.pdf' : 'flute2.pdf'));
+      : (currentFiles['score.pdf'] ? 'score.pdf' : (currentFiles['flute1.pdf'] ? 'flute1.pdf' : 'score.mp4'));
     selectPdfTab(firstKey);
   } else {
     el.pdfTabs.style.display = 'none';
     el.pdfFrame.style.display = 'none';
+    el.videoFrame.style.display = 'none';
   }
 }
 
@@ -230,7 +239,13 @@ function selectPdfTab(key) {
     btn.style.display = currentFiles[k] ? 'inline-flex' : 'none';
     btn.classList.toggle('active', k === key);
   });
-  if (currentFiles[key]) {
+  if (key === 'score.mp4' && currentFiles[key]) {
+    el.pdfFrame.style.display = 'none';
+    el.videoFrame.src = `${currentFiles[key]}?t=${Date.now()}`;
+    el.videoFrame.style.display = 'block';
+  } else if (currentFiles[key]) {
+    el.videoFrame.pause();
+    el.videoFrame.style.display = 'none';
     el.pdfFrame.src = `${currentFiles[key]}?t=${Date.now()}`;
     el.pdfFrame.style.display = 'block';
   }
@@ -334,6 +349,36 @@ el.pdfTabs.onclick = (e) => {
 
 el.btnRefreshHistory.onclick = loadHistory;
 
+el.btnMakeVideo.onclick = async () => {
+  if (!currentArrangementName || !currentFiles['score.mp3']) return;
+  el.btnMakeVideo.disabled = true;
+  el.btnMakeVideo.textContent = '🎬 MV生成中...';
+  el.progressStatus.className = 'progress-status';
+  el.progressStatus.textContent = '楽譜とMP3からミュージックビデオ（MP4）を作成中...';
+
+  try {
+    const res = await fetch('/api/make-video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: currentArrangementName }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+    currentFiles['score.mp4'] = data.video;
+    showResult(currentArrangementName, currentFiles, 'score.mp4', currentPartNames);
+    el.progressStatus.className = 'progress-status ok';
+    el.progressStatus.textContent = '✓ ミュージックビデオ（MP4）が完成しました！';
+    loadHistory();
+  } catch (err) {
+    el.progressStatus.className = 'progress-status error';
+    el.progressStatus.textContent = `MV生成エラー: ${err.message}`;
+  } finally {
+    el.btnMakeVideo.disabled = false;
+    el.btnMakeVideo.textContent = '🎬 MV作成 (MP4)';
+  }
+};
+
 el.btnGenerateDuo.onclick = async () => {
   if (!selectedPdfFile) {
     el.progressStatus.className = 'progress-status error';
@@ -423,7 +468,7 @@ el.btnGenerateDuo.onclick = async () => {
     el.progressStage.textContent = '完了';
     el.progressStatus.className = 'progress-status ok';
     el.progressStatus.textContent = '✓ 生成が完了しました！右側のプレイヤーとPDFで確認できます。';
-    showResult(selectedPdfFile.name.replace(/\.(pdf|musicxml|xml|mxl)$/i, ''), data.files || {}, 'score.pdf', data.part_names || {});
+    showResult(data.name || selectedPdfFile.name.replace(/\.(pdf|musicxml|xml|mxl)$/i, ''), data.files || {}, 'score.pdf', data.part_names || {});
     loadHistory();
   } catch (err) {
     clearInterval(timer);
