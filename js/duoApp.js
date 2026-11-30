@@ -401,7 +401,7 @@ el.btnMakeVideo.onclick = async () => {
   el.btnMakeVideo.disabled = true;
   el.btnMakeVideo.textContent = '🎬 MV生成中...';
   el.progressStatus.className = 'progress-status';
-  el.progressStatus.textContent = '楽譜とMP3からミュージックビデオ（MP4）を作成中...';
+  el.progressStatus.textContent = 'AIが曲調に合わせた風景・人物・動物などのシーンを生成してMV（MP4）を作成中...（約1〜2分）';
 
   try {
     const res = await fetch('/api/make-video', {

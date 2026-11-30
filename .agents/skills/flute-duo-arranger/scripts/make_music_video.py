@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-生成された *_score.mp3 と *_score.pdf から、
-曲調に合わせたカラー・ヘッダー・動く再生プログレスバー・音声波形/スペクトラム付きの
-Full HD ミュージックビデオ (*_score.mp4) を生成する。
+AI が生成した曲調別シーン画像群と *_score.mp3 から、
+楽譜やスペクトラムを含まないシネマティックなミュージックビデオ (*_score.mp4) を生成する。
 """
 
 import argparse
@@ -13,43 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
-import pymupdf
-
-# 曲調ごとのカラーテーマ: (背景上, 背景下, アクセントHex, 波形色1, 波形色2, バッジラベル)
-STYLE_THEMES = {
-    "ジャズ": ((24, 16, 12), (42, 26, 16), "0xf59e0b", "0xfbbf24", "0xf97316", "JAZZ & SWING"),
-    "バラード": ((13, 18, 34), (24, 34, 58), "0x818cf8", "0x93c5fd", "0xc4b5fd", "BALLAD"),
-    "印象派": ((16, 20, 38), (34, 28, 56), "0xa78bfa", "0xc4b5fd", "0x67e8f9", "IMPRESSIONIST"),
-    "ボサノバ": ((10, 28, 30), (16, 52, 50), "0x2dd4bf", "0x34d399", "0xfbbf24", "BOSSA NOVA"),
-    "ポップス": ((16, 24, 44), (30, 48, 86), "0x38bdf8", "0x60a5fa", "0xf472b6", "BRIGHT POPS"),
-    "シネマティック": ((18, 14, 28), (38, 22, 46), "0xeab308", "0xfde047", "0xf43f5e", "CINEMATIC"),
-    "バロック": ((22, 18, 14), (44, 34, 24), "0xd97706", "0xfcd34d", "0xfbbf24", "BAROQUE"),
-    "ケルト": ((10, 26, 20), (20, 48, 36), "0x34d399", "0x6ee7b7", "0x38bdf8", "CELTIC"),
-    "和風": ((24, 16, 22), (46, 24, 34), "0xf472b6", "0xfbcfe8", "0xfbbf24", "WA-MODERN"),
-    "カフェ": ((26, 20, 16), (48, 36, 26), "0xfb923c", "0xfdba74", "0xfef08a", "CAFE WALTZ"),
-    "ラグタイム": ((18, 22, 36), (34, 42, 68), "0xf43f5e", "0xfb7185", "0x38bdf8", "RAGTIME"),
-}
-DEFAULT_THEME = ((13, 17, 23), (22, 32, 48), "0x4ea1ff", "0x4ea1ff", "0x38bdf8", "CHAMBER FLUTE")
-
-
-def pick_theme(style: str):
-    for key, theme in STYLE_THEMES.items():
-        if key in style:
-            return theme
-    return DEFAULT_THEME
-
-
-def find_japanese_font() -> str | None:
-    for p in (
-        r"C:\Windows\Fonts\YuGothB.ttc",
-        r"C:\Windows\Fonts\YuGothM.ttc",
-        r"C:\Windows\Fonts\meiryo.ttc",
-        r"C:\Windows\Fonts\msgothic.ttc",
-    ):
-        if Path(p).is_file():
-            return p
-    return None
+from PIL import Image, ImageOps
 
 
 def find_ffmpeg() -> str:
@@ -78,149 +41,83 @@ def get_audio_duration(ffmpeg_exe: str, audio_path: Path) -> float:
     return max(1.0, h * 3600 + mn * 60 + s)
 
 
-def make_gradient_bg(w: int, h: int, top_rgb: tuple[int, int, int], bot_rgb: tuple[int, int, int]) -> Image.Image:
-    base = Image.new("RGB", (w, h))
-    draw = ImageDraw.Draw(base)
-    for y in range(h):
-        t = y / max(1, h - 1)
-        r = int(top_rgb[0] + (bot_rgb[0] - top_rgb[0]) * t)
-        g = int(top_rgb[1] + (bot_rgb[1] - top_rgb[1]) * t)
-        b = int(top_rgb[2] + (bot_rgb[2] - top_rgb[2]) * t)
-        draw.line([(0, y), (w, y)], fill=(r, g, b))
-    return base
+def prepare_hd_scenes(scene_paths: list[Path], tmp_dir: Path) -> list[Path]:
+    """画像を 1920x1080 (16:9) に綺麗にトリミング・リサイズして保存する"""
+    out: list[Path] = []
+    for idx, src in enumerate(scene_paths):
+        with Image.open(src) as im:
+            rgb = im.convert("RGB")
+            fitted = ImageOps.fit(rgb, (1920, 1080), method=Image.Resampling.LANCZOS)
+            dst = tmp_dir / f"scene_{idx:03d}.png"
+            fitted.save(dst, "PNG")
+            out.append(dst)
+    return out
 
 
-def render_score_frames(
-    pdf_path: Path | None,
-    out_dir: Path,
-    title: str,
-    style: str,
-) -> tuple[list[Path], tuple]:
-    """PDF各ページを曲調に合わせた1920x1080ステージ上に配置したPNGを生成する"""
-    W, H = 1920, 1080
-    TOP_HEADER_H = 66
-    BOTTOM_WAVE_H = 165
-    MARGIN_X = 76
-    avail_w = W - MARGIN_X * 2
-    avail_h = H - TOP_HEADER_H - BOTTOM_WAVE_H - 24
+def make_cinematic_video(mp3_path: Path, scene_paths: list[Path], out_mp4: Path) -> Path:
+    if not scene_paths:
+        raise ValueError("シーン画像が1枚も指定されていません。")
 
-    theme = pick_theme(style)
-    top_rgb, bot_rgb, accent_hex, _, _, badge_label = theme
-    accent_rgb = tuple(int(accent_hex[i : i + 2], 16) for i in (2, 4, 6))
-
-    font_path = find_japanese_font()
-    font_title = ImageFont.truetype(font_path, 26) if font_path else ImageFont.load_default()
-    font_badge = ImageFont.truetype(font_path, 16) if font_path else ImageFont.load_default()
-
-    bg_template = make_gradient_bg(W, H, top_rgb, bot_rgb)
-    frames: list[Path] = []
-
-    def decorate_canvas(canvas: Image.Image, page_label: str) -> None:
-        draw = ImageDraw.Draw(canvas)
-        # 上部ヘッダーバー
-        draw.text((80, 20), title, fill=(240, 244, 250), font=font_title)
-        badge_text = f"{badge_label}  |  {page_label}"
-        draw.rounded_rectangle([W - 380, 16, W - 76, 52], radius=18, fill=(25, 32, 44), outline=accent_rgb, width=2)
-        draw.text((W - 360, 24), badge_text, fill=accent_rgb, font=font_badge)
-
-        # 下部ビジュアライザー枠
-        draw.rounded_rectangle(
-            [80, H - BOTTOM_WAVE_H + 6, W - 80, H - 18],
-            radius=14,
-            fill=(14, 18, 26),
-            outline=accent_rgb,
-            width=2,
-        )
-        # 再生プログレスバーの背景トラック
-        draw.rounded_rectangle(
-            [110, H - 38, W - 110, H - 30],
-            radius=4,
-            fill=(38, 46, 62),
-        )
-
-    if pdf_path and pdf_path.exists():
-        doc = pymupdf.open(pdf_path)
-        total_pages = len(doc)
-        try:
-            for idx, page in enumerate(doc):
-                canvas = bg_template.copy()
-                decorate_canvas(canvas, f"Page {idx + 1}/{total_pages}")
-                draw = ImageDraw.Draw(canvas)
-
-                zoom = min(avail_w / page.rect.width, avail_h / page.rect.height)
-                mat = pymupdf.Matrix(zoom, zoom)
-                pix = page.get_pixmap(matrix=mat, alpha=False)
-                score_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-
-                x = (W - pix.width) // 2
-                y = TOP_HEADER_H + 8 + (avail_h - pix.height) // 2
-                draw.rounded_rectangle([x - 6, y - 6, x + pix.width + 6, y + pix.height + 6], radius=8, fill=(248, 250, 252))
-                canvas.paste(score_img, (x, y))
-
-                frame_path = out_dir / f"frame_{idx:03d}.png"
-                canvas.save(frame_path, "PNG")
-                frames.append(frame_path)
-        finally:
-            doc.close()
-
-    if not frames:
-        canvas = bg_template.copy()
-        decorate_canvas(canvas, "Audio")
-        frame_path = out_dir / "frame_000.png"
-        canvas.save(frame_path, "PNG")
-        frames.append(frame_path)
-
-    return frames, theme
-
-
-def make_video(mp3_path: Path, pdf_path: Path | None, out_mp4: Path, style: str, title: str) -> Path:
     ffmpeg_exe = find_ffmpeg()
     duration = get_audio_duration(ffmpeg_exe, mp3_path)
 
-    with tempfile.TemporaryDirectory(prefix="windflow_mv_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="windflow_ai_mv_") as tmp:
         tmp_dir = Path(tmp)
-        frames, theme = render_score_frames(pdf_path, tmp_dir, title, style)
-        _, _, accent_hex, wave1, wave2, _ = theme
-        per_page = duration / len(frames)
+        hd_scenes = prepare_hd_scenes(scene_paths, tmp_dir)
+        n = len(hd_scenes)
+        fade_sec = 1.2 if n > 1 and duration > n * 3 else 0.0
+        seg_dur = (duration + fade_sec * (n - 1)) / n
 
-        concat_file = tmp_dir / "slides.txt"
-        lines = []
-        for f in frames:
-            lines.append(f"file '{f.as_posix()}'")
-            lines.append(f"duration {per_page:.3f}")
-        lines.append(f"file '{frames[-1].as_posix()}'")
-        concat_file.write_text("\n".join(lines), encoding="utf-8")
+        cmd = [ffmpeg_exe, "-y"]
+        for s in hd_scenes:
+            cmd.extend(["-loop", "1", "-t", f"{seg_dur:.3f}", "-i", str(s)])
+        cmd.extend(["-i", str(mp3_path)])
 
-        # [0:v] を確実に 30fps 化してから波形・スペクトラムを合成する
-        filter_complex = (
-            f"[0:v]fps=30,format=yuv420p[bg];"
-            f"[1:a]asplit=2[a1][a2];"
-            f"[a1]showwaves=s=1180x114:mode=cline:rate=30:colors={wave1}|{wave2}[waves];"
-            f"[a2]showfreqs=s=480x114:mode=bar:fscale=log:colors={wave2}|{wave1}[freqs];"
-            f"[bg][freqs]overlay=110:H-148:shortest=1[v1];"
-            f"[v1][waves]overlay=620:H-148:shortest=1[v]"
-        )
+        # 各シーンにゆっくりズーム (Ken Burns) を適用
+        fps = 30
+        filter_parts = []
+        for i in range(n):
+            frames_cnt = max(30, int(seg_dur * fps) + 2)
+            # 偶数シーンはズームイン、奇数シーンはズームアウトで単調さを防ぐ
+            if i % 2 == 0:
+                z_expr = "min(zoom+0.0006,1.12)"
+            else:
+                z_expr = "if(lte(zoom,1.0),1.12,max(1.0,zoom-0.0006))"
+            filter_parts.append(
+                f"[{i}:v]scale=2560:1440,zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d={frames_cnt}:s=1920x1080:fps={fps},format=yuv420p[v{i}]"
+            )
 
-        cmd = [
-            ffmpeg_exe,
-            "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", str(concat_file),
-            "-i", str(mp3_path),
+        if n == 1:
+            last_v = "v0"
+        else:
+            prev = "v0"
+            for i in range(1, n):
+                offset = max(0.5, i * (seg_dur - fade_sec))
+                out_lbl = f"xf{i}"
+                filter_parts.append(
+                    f"[{prev}][v{i}]xfade=transition=fade:duration={fade_sec:.2f}:offset={offset:.3f}[{out_lbl}]"
+                )
+                prev = out_lbl
+            last_v = prev
+
+        audio_idx = n
+        filter_complex = ";".join(filter_parts)
+
+        cmd.extend([
             "-filter_complex", filter_complex,
-            "-map", "[v]",
-            "-map", "1:a",
+            "-map", f"[{last_v}]",
+            "-map", f"{audio_idx}:a",
             "-c:v", "libx264",
             "-preset", "fast",
-            "-crf", "22",
+            "-crf", "21",
             "-pix_fmt", "yuv420p",
-            "-r", "30",
             "-c:a", "aac",
             "-b:a", "192k",
             "-shortest",
             str(out_mp4),
-        ]
+        ])
+
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         if proc.returncode != 0 or not out_mp4.exists():
             detail = (proc.stderr or proc.stdout or "").strip()[-500:]
@@ -230,12 +127,10 @@ def make_video(mp3_path: Path, pdf_path: Path | None, out_mp4: Path, style: str,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Create a mood-styled interactive music video (MP4).")
+    parser = argparse.ArgumentParser(description="Create a cinematic AI-illustrated music video (MP4).")
     parser.add_argument("mp3_path", type=Path, help="Path to *_score.mp3")
-    parser.add_argument("--pdf", type=Path, default=None, help="Path to *_score.pdf (optional)")
+    parser.add_argument("--scenes-dir", type=Path, required=True, help="Directory containing scene_*.png images")
     parser.add_argument("--out", type=Path, default=None, help="Output MP4 path (optional)")
-    parser.add_argument("--style", default="クラシック・室内楽風", help="Arrangement mood/style")
-    parser.add_argument("--title", default="", help="Display title")
     args = parser.parse_args()
 
     mp3_path = args.mp3_path.resolve()
@@ -243,26 +138,17 @@ def main() -> None:
         print(f"[ERROR] MP3 not found: {mp3_path}", file=sys.stderr)
         sys.exit(2)
 
-    pdf_path = args.pdf.resolve() if args.pdf else mp3_path.with_suffix(".pdf")
-    if not pdf_path.exists():
-        pdf_path = None
+    scenes_dir = args.scenes_dir.resolve()
+    scene_paths = sorted(
+        list(scenes_dir.glob("*.png")) + list(scenes_dir.glob("*.jpg")) + list(scenes_dir.glob("*.jpeg")) + list(scenes_dir.glob("*.webp"))
+    )
+    if not scene_paths:
+        print(f"[ERROR] No scene images found in: {scenes_dir}", file=sys.stderr)
+        sys.exit(3)
 
     out_mp4 = args.out.resolve() if args.out else mp3_path.with_suffix(".mp4")
-    title = args.title
-    if not title:
-        xml_path = mp3_path.with_suffix(".musicxml")
-        if xml_path.exists():
-            try:
-                import xml.etree.ElementTree as ET
-                wt = ET.parse(xml_path).getroot().findtext(".//work/work-title")
-                if wt and wt.strip():
-                    title = wt.strip()
-            except Exception:
-                pass
-    if not title:
-        title = mp3_path.stem.replace("_score", "").replace("_", " ")
-    make_video(mp3_path, pdf_path, out_mp4, args.style, title)
-    print(f"[OK] ミュージックビデオ生成完了: {out_mp4}")
+    make_cinematic_video(mp3_path, scene_paths, out_mp4)
+    print(f"[OK] シネマティックMV生成完了: {out_mp4}")
 
 
 if __name__ == "__main__":

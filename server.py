@@ -463,10 +463,16 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(400, {"error": "不正なアレンジ名です。"})
             return
 
+        agy_exe = find_agy()
+        if not agy_exe:
+            self.send_json(503, {"error": "Antigravity CLI (agy) が見つかりません。"})
+            return
+
         target_dir = ARRANGEMENTS_DIR / name
         mp3_path = target_dir / f"{name}_score.mp3"
-        pdf_path = target_dir / f"{name}_score.pdf"
         out_mp4 = target_dir / f"{name}_score.mp4"
+        scenes_dir = target_dir / "scenes"
+        scenes_dir.mkdir(parents=True, exist_ok=True)
         if not mp3_path.exists():
             self.send_json(404, {"error": "MP3ファイルが見つかりません。先にアレンジを生成してください。"})
             return
@@ -480,25 +486,51 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
         if not req_style:
             req_style = "クラシック・室内楽風"
 
+        summary_path = target_dir / f"{name}_summary.txt"
+        summary_hint = ""
+        if summary_path.exists():
+            summary_hint = summary_path.read_text(encoding="utf-8", errors="replace").strip()[:400]
+
         script = BASE_DIR / ".agents" / "skills" / "flute-duo-arranger" / "scripts" / "make_music_video.py"
+        mv_prompt = (
+            f"曲「{name}」（スタイル: {req_style}）のミュージックビデオ用シーン画像を4枚生成し、MP4動画を作成してください。\n"
+            f"曲の雰囲気・概要: {summary_hint or req_style}\n"
+            f"手順:\n"
+            f"1. generate_image ツールを4回使い、曲名と曲調に合う「風景・建物・人物・物・動物」などを取り入れた、"
+            f"文字・楽譜・透かしを一切含まない美しい16:9のシネマティック画像を4枚生成する。\n"
+            f"2. 生成された4枚の画像を {scenes_dir} に scene_01.png 〜 scene_04.png としてコピー（または保存）する。\n"
+            f"3. 次のコマンドを実行して MP4 を書き出す:\n"
+            f'python "{script}" "{mp3_path}" --scenes-dir "{scenes_dir}" --out "{out_mp4}"'
+        )
         cmd = [
-            "python",
-            str(script),
-            str(mp3_path),
-            "--out",
-            str(out_mp4),
-            "--style",
-            req_style,
+            agy_exe,
+            "-p",
+            mv_prompt,
+            "--model",
+            "gemini-4-hydrogen-low",
+            "--output-format",
+            "json",
+            "--dangerously-skip-permissions",
         ]
-        if pdf_path.exists():
-            cmd.extend(["--pdf", str(pdf_path)])
 
         try:
-            proc = subprocess.run(cmd, cwd=str(BASE_DIR), capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
+            proc = subprocess.run(
+                cmd,
+                cwd=str(BASE_DIR),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=600,
+                encoding="utf-8",
+                errors="replace",
+            )
             if proc.returncode != 0 or not out_mp4.exists():
                 detail = (proc.stderr or proc.stdout or "").strip()[-300:]
                 self.send_json(500, {"error": f"MP4生成エラー: {detail}"})
                 return
+        except subprocess.TimeoutExpired:
+            self.send_json(504, {"error": "MV生成がタイムアウトしました（600秒）。"})
+            return
         except Exception as e:
             self.send_json(500, {"error": f"MP4生成エラー: {e}"})
             return
