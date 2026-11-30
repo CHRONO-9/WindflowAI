@@ -214,16 +214,21 @@ def upload_to_gdrive(files: list[Path], folder_name: str, parent_id: str) -> Non
     for f in files:
         if not f.exists():
             continue
-        up_proc = subprocess.run(
-            [gdrive_exe, "mutate", "upload", str(f), "--parent", folder_id],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        if up_proc.returncode == 0:
-            print(f"[OK] Google Drive 保存完了: {f.name}")
+        for attempt in range(2):
+            up_proc = subprocess.run(
+                [gdrive_exe, "mutate", "upload", str(f), "--parent", folder_id],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+            if up_proc.returncode == 0:
+                print(f"[OK] Google Drive 保存完了: {f.name}")
+                break
+            if attempt == 0:
+                import time
+                time.sleep(2)
         else:
             print(f"[WARN] Google Drive アップロード失敗 ({f.name}): {(up_proc.stderr or up_proc.stdout or '').strip()}")
 
