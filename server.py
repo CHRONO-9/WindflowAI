@@ -135,6 +135,12 @@ def run_flute_duo_agy(
         if is_xml
         else "入力は PDF のため、内容を正確に読み取ってからアレンジしてください。"
     )
+    is_flexible_melody = any(k in style for k in ("ジャズ", "ボサノバ", "ケルト", "ラグタイム"))
+    melody_rule = (
+        "主旋律は原曲の骨格を保ちつつ、このスタイルらしいシンコペーション・フェイク・装飾等の変化を加えて構いません。"
+        if is_flexible_melody
+        else "主旋律（原曲メロディ）の音高・リズムは改変せず忠実に維持してください（移調は全曲一律のみ、伴奏・対旋律側でアレンジを表現すること）。"
+    )
     prompt = (
         f"flute-duo-arranger スキルを使って、次の入力から {ensemble_desc} のアレンジを作成してください。\n"
         f"- 入力ファイル: {input_path}\n"
@@ -149,6 +155,7 @@ def run_flute_duo_agy(
         f"- テンポ: {tempo}\n"
         f"- 譜面上のコード表示: {chords}\n"
         f"- 強弱・アーティキュレーション: {articulation}\n"
+        f"- 主旋律の方針: {melody_rule}\n"
         f"高速化ルール: ask_question は呼ばず、{read_hint} "
         f"styles.md の移調・音域ルール（Alto Flute は in G / chromatic -5、Bass Flute は 8vb / chromatic -12）に従い、"
         f"{score_xml_path} と、アレンジの概要を400字程度の日本語でまとめた {summary_txt_path} を作成し、"
