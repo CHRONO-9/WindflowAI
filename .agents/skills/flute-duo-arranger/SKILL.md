@@ -19,8 +19,8 @@ PDFリードシートまたは MusicXML（`.musicxml` / `.xml` / `.mxl`）を読
   - `song_score.mscz`（MuseScore 4 編集用プロジェクトファイル）
   - `song_score.pdf`（N段譜フルスコア PDF）
   - `song_score.mp3`（MuseScore 4 によるリアル音源 MP3）
-  - `song_flute1.musicxml` 〜 `song_flute{N}.musicxml`（各パート用 MusicXML）
-  - `song_flute1.pdf` 〜 `song_flute{N}.pdf`（Flute 1 〜 Flute N パート譜 PDF）
+  - `song_<楽器名>.musicxml`（各パート用 MusicXML、例：`song_Flute_1.musicxml`, `song_Alto_Flute.musicxml`, `song_Trumpet_1.musicxml`）
+  - `song_<楽器名>.pdf`（各パート譜 PDF、例：`song_Flute_1.pdf`, `song_Alto_Flute.pdf`, `song_Trumpet_1.pdf`）
 
 ## 実行ステップ
 

@@ -344,15 +344,26 @@ function setSelectedFile(file) {
 
 function getOrderedPartKeys(files, partNames) {
   const keys = [];
-  if (files['leadsheet.pdf']) keys.push(['leadsheet.pdf', '📄 元リードシート']);
-  if (files['score.pdf']) keys.push(['score.pdf', 'スコア']);
-  for (const prefix of ['flute', 'part']) {
-    for (let i = 1; i <= 20; i++) {
-      const k = `${prefix}${i}.pdf`;
-      if (files[k]) {
-        const defaultLbl = prefix === 'flute' ? `Flute ${i}` : `Part ${i}`;
-        keys.push([k, partNames[k] || defaultLbl]);
-      }
+  const seen = new Set();
+  if (files['leadsheet.pdf']) {
+    keys.push(['leadsheet.pdf', '📄 元リードシート']);
+    seen.add('leadsheet.pdf');
+  }
+  if (files['score.pdf']) {
+    keys.push(['score.pdf', 'スコア']);
+    seen.add('score.pdf');
+  }
+  // partNames の順番（スコア記載順）を優先してパート譜を並べる
+  for (const [k, label] of Object.entries(partNames || {})) {
+    if (files[k] && !seen.has(k)) {
+      keys.push([k, label]);
+      seen.add(k);
+    }
+  }
+  for (const k of Object.keys(files)) {
+    if (k.endsWith('.pdf') && !seen.has(k)) {
+      keys.push([k, partNames[k] || k.replace(/\.pdf$/i, '').replace(/_/g, ' ')]);
+      seen.add(k);
     }
   }
   if (files['score.mp4']) keys.push(['score.mp4', '🎬 MV動画']);

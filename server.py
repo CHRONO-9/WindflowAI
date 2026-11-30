@@ -48,12 +48,16 @@ def extract_part_names(score_xml_path: Path, files: dict[str, str] | None = None
         root = ET.parse(score_xml_path).getroot()
         part_list = root.find("part-list")
         if part_list is not None:
-            use_part_prefix = bool(files and any(k.startswith("part") for k in files))
+            file_keys = set(files.keys()) if files else set()
             for idx, sp in enumerate(part_list.findall("score-part"), start=1):
                 pname = (sp.findtext("part-name") or "").strip()
-                if pname:
-                    key = f"part{idx}.pdf" if use_part_prefix else f"flute{idx}.pdf"
-                    names[key] = pname
+                if not pname:
+                    continue
+                safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", pname).strip("_") or f"Part_{idx}"
+                for cand in (f"{safe}.pdf", f"{safe}_{idx}.pdf", f"part{idx}.pdf", f"flute{idx}.pdf"):
+                    if not file_keys or cand in file_keys:
+                        names[cand] = pname
+                        break
     except Exception:
         pass
     return names
@@ -73,11 +77,12 @@ def collect_arrangement_files(target_dir: Path, stem: str) -> dict[str, str]:
         p = target_dir / f"{stem}{suffix}"
         if p.exists():
             files[suffix.lstrip("_")] = f"/arrangements/{stem}/{p.name}"
-    for prefix in ("flute", "part"):
-        for idx in range(1, 21):
-            p = target_dir / f"{stem}_{prefix}{idx}.pdf"
-            if p.exists():
-                files[f"{prefix}{idx}.pdf"] = f"/arrangements/{stem}/{p.name}"
+    prefix = f"{stem}_"
+    for p in sorted(target_dir.glob(f"{stem}_*.pdf")):
+        if p.name == f"{stem}_score.pdf":
+            continue
+        key = p.name[len(prefix):]
+        files[key] = f"/arrangements/{stem}/{p.name}"
     return files
 
 
