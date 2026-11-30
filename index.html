@@ -3,171 +3,517 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WindFlow AI — 管楽器アレンジDAW</title>
-  <link rel="stylesheet" href="./css/styles.css" />
+  <title>WindFlow Duo — フルート2管アレンジ生成スタジオ</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel-2: #1c2330;
+      --border: #2a3342;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #4ea1ff;
+      --accent-hover: #72b6ff;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #38bdf8);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      color: #fff;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .dot.ok { background: var(--ok); }
+    .dot.err { background: var(--err); }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 390px 1fr;
+      gap: 20px;
+      padding: 20px 24px;
+      max-width: 1480px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 22px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+      background: rgba(255,255,255,0.02);
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(78, 161, 255, 0.06);
+    }
+    .dropzone .dz-main {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .dropzone .dz-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .file-selected {
+      font-size: 12px;
+      color: var(--ok);
+      margin-top: 8px;
+      word-break: break-all;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    select, button {
+      font-family: inherit;
+    }
+    select {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 13px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background .15s, border-color .15s, opacity .15s;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #08121f;
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 12px;
+    }
+    .btn-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #08121f;
+    }
+
+    .progress-status {
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 18px;
+      line-height: 1.5;
+    }
+    .progress-status.error { color: var(--err); }
+    .progress-status.ok { color: var(--ok); }
+    .progress-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #2563eb, #38bdf8);
+      transition: width 0.5s ease;
+    }
+    .progress-fill.done {
+      background: var(--ok);
+    }
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .history-item:hover { border-color: var(--accent); }
+
+    .result-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 620px;
+    }
+    .audio-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .audio-bar audio {
+      flex: 1;
+      height: 36px;
+    }
+    .download-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .preview-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .tab-row {
+      display: flex;
+      gap: 6px;
+    }
+    .pdf-frame {
+      flex: 1;
+      width: 100%;
+      min-height: 480px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+    }
+    .empty-state {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 40px 20px;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+  </style>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- トップ・トランスポートバー -->
-    <header class="transport-bar">
-      <div class="brand">
-        <div class="brand-badge">WF</div>
-        <div>
-          <div class="brand-title">WindFlow AI</div>
-          <div class="brand-sub">WIND ENSEMBLE ARRANGER DAW</div>
-        </div>
+  <header>
+    <div class="brand">
+      <div class="badge">Fl</div>
+      <div>
+        <h1>WindFlow Flute Ensemble</h1>
+        <p>PDF / MusicXML からフルート2〜5管アレンジ（スコア・パート譜PDF / リアルMP3）を生成</p>
       </div>
+    </div>
+  </header>
 
-      <div class="transport-center">
-        <button id="btnPlay" class="btn btn-play">▶ 再生</button>
-        <button id="btnStop" class="btn">■ 停止</button>
-        <button id="btnLoop" class="btn btn-toggle active" title="ループ再生">⟳ Loop</button>
+  <main>
+    <!-- 左：入力 & 設定 -->
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <section class="card">
+        <div class="card-title">1. リードシート入力（PDF / MusicXML）</div>
+        <label class="dropzone" id="dropzone">
+          <input id="pdfInput" type="file" accept=".pdf,.musicxml,.xml,.mxl" hidden />
+          <div class="dz-main">PDF / MusicXML をドロップ または クリックして選択</div>
+          <div class="dz-sub">.pdf / .musicxml / .xml / .mxl に対応</div>
+          <div class="file-selected" id="selectedFileName"></div>
+        </label>
+      </section>
 
-        <div class="lcd-display">
-          <div class="lcd-item">
-            <span class="lcd-label">BAR : BEAT</span>
-            <span id="lcdPosition" class="lcd-value">01 : 1</span>
+      <section class="card">
+        <div class="card-title">2. アレンジ設定</div>
+
+        <div class="field">
+          <label for="selectEnsembleSize">フルート編成</label>
+          <select id="selectEnsembleSize">
+            <optgroup label="標準フルート編成（2〜5管）">
+              <option value="2" selected>フルート 2管（Flute 1–2）</option>
+              <option value="3">フルート 3管（Flute 1–3）</option>
+              <option value="4">フルート 4管（Flute 1–4）</option>
+              <option value="5">フルート 5管（Flute 1–5）</option>
+            </optgroup>
+            <optgroup label="特殊管入り編成（Alto / Bass Flute）">
+              <option value="flute_alto">フルート二重奏（Flute + Alto Flute）</option>
+              <option value="flute_bass">フルート二重奏（Flute + Bass Flute）</option>
+              <option value="flute_alto_bass">フルート三重奏（Flute + Alto Flute + Bass Flute）</option>
+              <option value="flute2_alto_bass">フルート四重奏（Flute 2 + Alto Flute + Bass Flute）</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="selectStyle">曲の雰囲気・スタイル</label>
+          <select id="selectStyle">
+            <optgroup label="定番スタイル">
+              <option value="クラシック・室内楽風">クラシック・室内楽風（対位法・模倣）</option>
+              <option value="ジャズ・スウィング系">ジャズ・スウィング系（ガイドトーン活用）</option>
+              <option value="バラード・しっとり系">バラード・しっとり系（3度・6度ハモリ）</option>
+              <option value="ボサノバ・ラテン系">ボサノバ・ラテン系（シンコペーション）</option>
+              <option value="明るいポップス系">明るいポップス系（リズミカル）</option>
+            </optgroup>
+            <optgroup label="アンサンブル特化・表現スタイル">
+              <option value="印象派・幻想的（ドビュッシー／ラヴェル風）">印象派・幻想的（ドビュッシー／ラヴェル風）</option>
+              <option value="シネマティック・映画音楽風（叙情的・壮大）">シネマティック・映画音楽風（叙情的・壮大）</option>
+              <option value="バロック・対位法風（バッハ／テレマン風）">バロック・対位法風（バッハ／テレマン風）</option>
+              <option value="ケルト・アイリッシュ / 民謡風">ケルト・アイリッシュ / 民謡風</option>
+              <option value="和風モダン・唱歌アレンジ風">和風モダン・唱歌アレンジ風</option>
+              <option value="カフェ・ワルツ / ミュゼット風">カフェ・ワルツ / ミュゼット風</option>
+              <option value="ラグタイム / コミカル・軽快風">ラグタイム / コミカル・軽快風</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="selectLevel">演奏難易度（音域・リズムの目安）</label>
+          <select id="selectLevel">
+            <option value="star1">初心者向け（第2オクターブ練習中）</option>
+            <option value="star2" selected>初級〜中級者向け（第2オクターブ＋少し上）</option>
+            <option value="star3">中級者向け（第3オクターブ・8分音符）</option>
+            <option value="star4">中級〜上級者向け（第3オクターブ自在・16分音符）</option>
+            <option value="star5">上級者向け（高音域・速いパッセージ）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="selectRole">パート間の役割分担</label>
+          <select id="selectRole"></select>
+        </div>
+
+        <div class="field">
+          <label for="selectStructure">構成・特殊指定</label>
+          <select id="selectStructure"></select>
+          <input id="inputStructureNote" type="text" placeholder="任意メモ（例：最後はppで消えるように / 16小節目にフェルマータ）" style="width:100%; margin-top:4px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); font-size:12px;" />
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="field">
+            <label for="selectTranspose">移調（キー）</label>
+            <select id="selectTranspose">
+              <option value="原曲の調のまま">原曲のまま</option>
+              <option value="フルート向け最適キーへ自動移調（吹きやすい調を優先）" selected>フルート最適キー</option>
+              <option value="ハ長調 / イ短調（C / Am）へ移調">C / Am（♯♭なし）</option>
+              <option value="ヘ長調 / ニ短調（F / Dm）へ移調">F / Dm（♭1）</option>
+              <option value="ト長調 / ホ短調（G / Em）へ移調">G / Em（♯1）</option>
+              <option value="変ロ長調 / ト短調（Bb / Gm）へ移調">Bb / Gm（♭2）</option>
+              <option value="ニ長調 / ロ短調（D / Bm）へ移調">D / Bm（♯2）</option>
+              <option value="変ホ長調 / ハ短調（Eb / Cm）へ移調">Eb / Cm（♭3）</option>
+            </select>
           </div>
-          <div class="lcd-item">
-            <span class="lcd-label">BPM</span>
-            <input id="inputBpm" class="lcd-bpm-input" type="number" min="40" max="240" value="124" />
-          </div>
-          <div class="lcd-item">
-            <span class="lcd-label">KEY</span>
-            <span id="lcdKey" class="lcd-value">Bb</span>
+          <div class="field">
+            <label for="selectTempo">テンポ感</label>
+            <select id="selectTempo">
+              <option value="原曲準拠" selected>原曲準拠</option>
+              <option value="ゆったりめ（原曲より落ち着かせる）">ゆったりめ</option>
+              <option value="軽快め（原曲よりやや速め）">軽快め</option>
+              <option value="custom">BPMを指定...</option>
+            </select>
+            <input id="inputBpm" type="number" min="40" max="220" placeholder="BPM (例: 96)" style="display:none; width:100%; margin-top:4px; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); font-size:12px;" />
           </div>
         </div>
-      </div>
 
-      <div class="transport-right">
-        <button id="btnTranspose" class="btn btn-toggle active" title="移調譜 / 実音スコア切替">移調譜 ON</button>
-        <button id="btnExportXml" class="btn">MusicXML</button>
-        <button id="btnExportMidi" class="btn">MIDI</button>
-        <button id="btnApiSettings" class="status-pill" title="Gemini APIキー設定">
-          <span class="status-dot"></span>
-          <span id="apiStatusLabel">DEMO MODE</span>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="field">
+            <label for="selectChords">コード表示</label>
+            <select id="selectChords">
+              <option value="スタイルに合わせる（ジャズ等は表示 / クラシック等は非表示）" selected>スタイルに合わせる</option>
+              <option value="譜面上にコードネームを表示する">表示する</option>
+              <option value="譜面上のコードネームは非表示にする">非表示</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="selectArticulation">強弱・記号</label>
+            <select id="selectArticulation">
+              <option value="表現重視（スラー・強弱・ブレス・テヌート詳細）" selected>表現重視（詳細）</option>
+              <option value="読みやすさ重視（記号を絞ってシンプルに）">読みやすさ重視</option>
+            </select>
+          </div>
+        </div>
+
+        <button id="btnGenerateDuo" class="btn btn-primary">
+          🎼 アレンジ生成（PDF / MP3出力）
         </button>
-      </div>
-    </header>
-
-    <!-- メインワークスペース -->
-    <div class="workspace">
-      <!-- 左パネル：リードシート入力 & アレンジ設定 -->
-      <aside class="sidebar">
-        <section class="card">
-          <div class="card-title">
-            <span>1. リードシート / 楽譜入力</span>
-            <label class="btn btn-sm" style="cursor:pointer;">
-              PDF / MIDI / XML読込
-              <input id="fileImport" type="file" accept=".pdf,.mid,.midi,.xml,.musicxml" hidden />
-            </label>
+        <div id="progressWrap" class="progress-wrap">
+          <div class="progress-track">
+            <div id="progressFill" class="progress-fill"></div>
           </div>
-          <div class="field">
-            <label>コード進行（小節を | で区切る）</label>
-            <input id="inputChords" type="text" placeholder="例: Cm7 | F7 | Bbmaj7 | Ebmaj7" />
+          <div class="progress-meta">
+            <span id="progressStage">準備中...</span>
+            <span id="progressPercent">0%</span>
           </div>
-          <div class="field">
-            <label>メロディ（1行=1小節 / 例: G4:1 A4:1 Bb4:2）</label>
-            <textarea id="inputMelody" rows="5" placeholder="PDF / MIDI / MusicXML を読み込むか、直接入力してください"></textarea>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-title">
-            <span>2. 管楽器編成</span>
-            <button id="btnAddPart" class="btn btn-sm">+ パート追加</button>
-          </div>
-          <div class="field">
-            <label>編成プリセット</label>
-            <select id="selectEnsemble"></select>
-          </div>
-          <div id="partsList" class="parts-list"></div>
-        </section>
-
-        <section class="card">
-          <div class="card-title"><span>3. アレンジ設定</span></div>
-          <div class="field-row">
-            <div class="field">
-              <label>ジャンル</label>
-              <select id="selectGenre"></select>
-            </div>
-            <div class="field">
-              <label>アレンジの方向性</label>
-              <select id="selectDirection"></select>
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label>曲の長さ</label>
-              <select id="selectLength"></select>
-            </div>
-            <div class="field">
-              <label>演奏難易度（音域）</label>
-              <select id="selectDifficulty"></select>
-            </div>
-          </div>
-          <div class="field">
-            <label>曲中での役割交換（メロディ ⇄ 対旋律/ハモリ）</label>
-            <select id="selectRoleSwap"></select>
-          </div>
-          <button id="btnGenerate" class="btn btn-primary" style="width:100%; padding:9px; margin-top:4px;">
-            ✦ AI管楽器アレンジを生成
-          </button>
-        </section>
-      </aside>
-
-      <!-- 右メイン領域：タイムライン / スコア + 下部ミキサー -->
-      <main class="main-area">
-        <div class="view-tabs">
-          <div class="tab-group">
-            <button id="tabPianoRoll" class="tab-btn active">ピアノロール (DAW)</button>
-            <button id="tabScore" class="tab-btn">パート別スコア (記譜)</button>
-          </div>
-          <div id="engineNote" class="engine-note">準備完了</div>
         </div>
+        <div id="progressStatus" class="progress-status"></div>
+      </section>
 
-        <div id="stageContainer" class="stage-container">
-          <div id="pianoRollView" class="piano-roll-wrap">
-            <canvas id="pianoRollCanvas"></canvas>
-          </div>
-          <div id="scoreView" class="score-table-wrap" style="display:none;"></div>
+      <section class="card">
+        <div class="card-title">
+          <span>生成済みアレンジ</span>
+          <button id="btnRefreshHistory" class="btn btn-sm">更新</button>
         </div>
-
-        <footer class="bottom-dock">
-          <div id="mixerArea" class="mixer-strip-area"></div>
-          <div class="ai-refine-panel">
-            <div class="card-title"><span>AI微調整プロンプト</span></div>
-            <textarea id="inputRefine" rows="3" placeholder="例：後半をもっと華やかに盛り上げて / 静かなバラード風にして"></textarea>
-            <button id="btnRefine" class="btn btn-primary btn-sm">指示を反映して再生成</button>
-          </div>
-        </footer>
-      </main>
+        <div id="historyList" class="history-list">
+          <div style="font-size:12px; color:var(--muted);">読み込み中...</div>
+        </div>
+      </section>
     </div>
-  </div>
 
-  <!-- Gemini API設定モーダル -->
-  <div id="apiModal" class="modal-backdrop">
-    <div class="modal">
-      <h3>AIエンジン設定 (Gemini API)</h3>
-      <p>
-        現在はAPIキーなしで動作する<strong>デモモード</strong>です。Gemini APIキーを登録すると、LLMによる管楽器アレンジ生成に切り替わります（キーはこのブラウザのlocalStorageにのみ保存されます）。
-      </p>
-      <div class="field">
-        <label>Gemini API Key</label>
-        <input id="inputApiKey" type="password" placeholder="AIza..." />
+    <!-- 右：MP3試聴 & 楽譜PDFプレビュー -->
+    <section class="card result-panel">
+      <div class="preview-header">
+        <div class="card-title" id="resultTitle">プレビュー・ダウンロード</div>
+        <div class="tab-row" id="pdfTabs" style="display:none;">
+          <button class="btn btn-sm btn-tab active" data-key="score.pdf">スコア</button>
+          <button class="btn btn-sm btn-tab" data-key="flute1.pdf">Flute 1</button>
+          <button class="btn btn-sm btn-tab" data-key="flute2.pdf">Flute 2</button>
+          <button class="btn btn-sm btn-tab" data-key="flute3.pdf">Flute 3</button>
+          <button class="btn btn-sm btn-tab" data-key="flute4.pdf">Flute 4</button>
+          <button class="btn btn-sm btn-tab" data-key="flute5.pdf">Flute 5</button>
+        </div>
       </div>
-      <div class="field">
-        <label>モデル名</label>
-        <input id="inputApiModel" type="text" value="gemini-2.5-flash" />
-      </div>
-      <div class="modal-actions">
-        <button id="btnClearApiKey" class="btn btn-sm">キーを削除 (デモに戻す)</button>
-        <button id="btnCloseModal" class="btn btn-sm">キャンセル</button>
-        <button id="btnSaveApiKey" class="btn btn-primary btn-sm">保存</button>
-      </div>
-    </div>
-  </div>
 
-  <script type="module" src="./js/app.js"></script>
+      <div class="audio-bar" id="audioBar" style="display:none;">
+        <span style="font-size:12px; font-weight:700; color:var(--accent);">MP3試聴</span>
+        <audio id="audioPlayer" controls></audio>
+      </div>
+
+      <div class="download-row" id="downloadRow" style="display:none;"></div>
+
+      <div id="emptyState" class="empty-state">
+        <div>
+          左側から PDF リードシートを読み込んで<br />
+          <strong>「🎼 2管アレンジ生成（PDF / MP3出力）」</strong> をクリックすると、<br />
+          ここに <strong>リアル音源 MP3</strong> と <strong>スコア / パート譜 PDF</strong> が表示されます。
+        </div>
+      </div>
+
+      <iframe id="pdfFrame" class="pdf-frame" style="display:none;" title="楽譜PDFプレビュー"></iframe>
+    </section>
+  </main>
+
+  <script type="module" src="./js/duoApp.js?v=10"></script>
 </body>
 </html>

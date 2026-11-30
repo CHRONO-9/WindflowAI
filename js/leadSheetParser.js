@@ -107,6 +107,11 @@ export function parseMusicXmlToLeadSheet(xmlText, fileName = 'Imported Score') {
   let divisions = 1;
   let beatsPerBar = 4;
   let bpm = 120;
+  let keyName = 'C';
+  const fifthsToKey = {
+    '-7': 'Cb', '-6': 'Gb', '-5': 'Db', '-4': 'Ab', '-3': 'Eb', '-2': 'Bb', '-1': 'F',
+    '0': 'C', '1': 'G', '2': 'D', '3': 'A', '4': 'E', '5': 'B', '6': 'F#', '7': 'C#'
+  };
 
   const tempoEl = doc.querySelector('sound[tempo]');
   if (tempoEl) {
@@ -121,6 +126,11 @@ export function parseMusicXmlToLeadSheet(xmlText, fileName = 'Imported Score') {
     const mEl = xmlMeasures[mIdx];
     const divEl = mEl.querySelector('attributes > divisions');
     if (divEl) divisions = Math.max(1, parseInt(divEl.textContent, 10) || 1);
+    const fifthsEl = mEl.querySelector('attributes > key > fifths');
+    if (fifthsEl) {
+      const f = fifthsEl.textContent.trim();
+      if (fifthsToKey[f]) keyName = fifthsToKey[f];
+    }
     const beatsEl = mEl.querySelector('attributes > time > beats');
     if (beatsEl) beatsPerBar = Math.max(2, parseInt(beatsEl.textContent, 10) || 4);
 
@@ -154,6 +164,7 @@ export function parseMusicXmlToLeadSheet(xmlText, fileName = 'Imported Score') {
         const dur = parseInt(child.querySelector('duration')?.textContent || '0', 10);
         cursor += dur / divisions;
       } else if (child.tagName === 'note') {
+        if (child.querySelector('grace')) continue;
         const isChord = !!child.querySelector('chord');
         const isRest = !!child.querySelector('rest');
         const durVal = parseInt(child.querySelector('duration')?.textContent || '0', 10);
@@ -202,14 +213,17 @@ export function parseMusicXmlToLeadSheet(xmlText, fileName = 'Imported Score') {
     });
   }
 
-  return leadSheetToTextSummary({
-    title,
-    key: 'C',
-    bpm,
-    timeSignature: `${beatsPerBar}/4`,
-    beatsPerBar,
-    measures: measures.slice(0, 32)
-  });
+  return {
+    ...leadSheetToTextSummary({
+      title,
+      key: keyName,
+      bpm,
+      timeSignature: `${beatsPerBar}/4`,
+      beatsPerBar,
+      measures: measures.slice(0, 32)
+    }),
+    rawMusicXml: xmlText
+  };
 }
 
 /**
@@ -371,39 +385,19 @@ export function leadSheetToTextSummary(ls) {
  * - Gemini APIキーがある場合: PDFをそのままマルチモーダル解析し、メロディ＋コードを高精度抽出
  * - デモモードの場合: PDF.jsでテキストからコード進行・BPMを自動抽出し、ガイドメロディを補完
  */
-export async function parsePdfToLeadSheet(arrayBuffer, fileName = 'Imported PDF', { apiKey = '', model = 'gemini-2.5-flash' } = {}) {
+export async function parsePdfToLeadSheet(arrayBuffer, fileName = 'Imported PDF', { apiKey = '', model = 'gemini-2.5-flash', onProgress = null } = {}) {
   const title = fileName.replace(/\.pdf$/i, '');
+  const report = (pct, msg) => { if (typeof onProgress === 'function') onProgress(pct, msg); };
 
-  // 0. ローカル Audiveris OMR サーバー (/api/omr) を最優先で使用
-  let omrNote = '';
-  try {
-    const omrRes = await fetch('/api/omr', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/pdf' },
-      body: arrayBuffer
-    });
-    if (omrRes.ok) {
-      const omrData = await omrRes.json();
-      if (omrData.musicxml) {
-        const ls = parseMusicXmlToLeadSheet(omrData.musicxml, fileName);
-        return {
-          ...ls,
-          parseNote: 'Audiveris (専用OMR) でPDFをMusicXMLに変換し、メロディとコードを高精度抽出しました'
-        };
-      }
-    } else {
-      const errData = await omrRes.json().catch(() => ({}));
-      omrNote = errData.error ? `Audiverisエラー: ${errData.error}` : '';
-    }
-  } catch (err) {
-    console.warn('ローカルOMRエンドポイント未接続:', err);
-  }
-
-  // 1. Gemini APIキーがあれば、PDF各ページを高解像度PNG画像化してマルチモーダル解析
+  // 1. Gemini APIキーがある場合は、ジャズ譜やスキャンPDFにも強いマルチモーダル解析を優先使用
   let geminiFallbackReason = '';
   if (apiKey && apiKey.trim().length > 10) {
     try {
-      const pageImages = await renderPdfPagesToBase64Png(arrayBuffer, 2);
+      report(20, 'PDFページを画像変換中...');
+      const pageImages = await renderPdfPagesToBase64Png(arrayBuffer, 2, (p, total) => {
+        report(20 + Math.round((p / total) * 25), `PDFページを画像変換中 (${p}/${total})...`);
+      });
+      report(55, `Gemini (${model}) で五線譜を解析中...`);
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
       const prompt = `あなたは楽譜読み取り（OMR）の専門家です。添付された楽譜画像（リードシートまたはピアノ譜）の五線譜を1小節ずつ丁寧に読み取り、メロディの音高・リズムとコード記号を以下の厳密なJSON形式のみで出力してください。
 {
@@ -429,27 +423,29 @@ export async function parsePdfToLeadSheet(arrayBuffer, fileName = 'Imported PDF'
 - 各小節のduration合計が拍子（例: 4/4なら4.0）と一致するようにしてください。
 - 最大32小節まで読み取ってください。`;
 
-      const imageParts = pageImages.map(b64 => ({
-        inline_data: { mime_type: 'image/png', data: b64 }
+      const imageParts = pageImages.map(img => ({
+        inline_data: { mime_type: img.mimeType, data: img.data }
       }));
 
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }, ...imageParts] }],
           generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
         })
-      });
+      }, 60000);
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
-        geminiFallbackReason = `Gemini APIエラー (HTTP ${res.status}): ${errBody.slice(0, 80)}`;
+        geminiFallbackReason = `Gemini APIエラー (HTTP ${res.status}): ${errBody.slice(0, 120)}`;
       } else {
         const data = await res.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const partsList = data?.candidates?.[0]?.content?.parts || [];
+        const rawText = (partsList.find(p => !p.thought && typeof p.text === 'string') || partsList[partsList.length - 1])?.text;
         if (rawText) {
-          const parsed = JSON.parse(rawText);
+          const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const parsed = JSON.parse(cleanedJson);
           if (Array.isArray(parsed.measures) && parsed.measures.length > 0) {
             const bpb = parseInt((parsed.timeSignature || '4/4').split('/')[0], 10) || 4;
             const measures = parsed.measures.slice(0, 32).map((m, idx) => {
@@ -458,7 +454,8 @@ export async function parsePdfToLeadSheet(arrayBuffer, fileName = 'Imported PDF'
                 const dur = Math.max(0.25, Number(n.duration) || 1);
                 const startBeat = cursor;
                 cursor += dur;
-                return { midi: noteNameToMidi(n.pitch), startBeat, duration: dur };
+                const midi = typeof n.midi === 'number' ? n.midi : noteNameToMidi(n.pitch ?? n.note);
+                return { midi, startBeat, duration: dur };
               });
               return {
                 index: idx,
@@ -487,7 +484,32 @@ export async function parsePdfToLeadSheet(arrayBuffer, fileName = 'Imported PDF'
     }
   }
 
+  // 2. ローカル Audiveris OMR サーバー (/api/omr) へのフォールバック（APIキー未設定時・Gemini失敗時）
+  report(65, 'ローカルOMR (Audiveris) で解析中...');
+  try {
+    const omrRes = await fetchWithTimeout('/api/omr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' },
+      body: arrayBuffer
+    }, 180000);
+    if (omrRes.ok) {
+      const omrData = await omrRes.json();
+      if (omrData.musicxml) {
+        const ls = parseMusicXmlToLeadSheet(omrData.musicxml, fileName);
+        return {
+          ...ls,
+          parseNote: geminiFallbackReason
+            ? `${geminiFallbackReason} のため Audiveris で変換しました`
+            : 'Audiveris (専用OMR) でPDFをMusicXMLに変換し、メロディとコードを高精度抽出しました'
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('ローカルOMRエンドポイント未接続:', err);
+  }
+
   // 2. デモモード / フォールバック: PDF.js でテキストからコード進行を抽出
+  report(70, 'PDFテキストからコードを抽出中...');
   const extractedText = await extractTextFromPdf(arrayBuffer);
   const chordRegex = /\b([A-G](?:#|b)?(?:maj7|maj9|m7b5|m7|m9|m6|dim7|dim|aug|sus4|sus2|7sus4|add9|m|7|9|6|13)?(?:\/[A-G](?:#|b)?)?)\b/g;
   const rawMatches = [];
@@ -508,6 +530,9 @@ export async function parsePdfToLeadSheet(arrayBuffer, fileName = 'Imported PDF'
   }
 
   if (rawMatches.length === 0) {
+    if (geminiFallbackReason) {
+      throw new Error(`${geminiFallbackReason}（スキャンPDFのためテキスト抽出にもフォールバックできませんでした）`);
+    }
     throw new Error('PDFからテキスト形式のコード記号を検出できませんでした（スキャン画像PDFの場合は、右上の「DEMO MODE」からGemini APIキーを設定すると画像楽譜も読み取れます）。');
   }
 
@@ -550,14 +575,30 @@ async function ensurePdfJs() {
   }
 }
 
-async function renderPdfPagesToBase64Png(arrayBuffer, maxPages = 2) {
+async function fetchWithTimeout(url, options, timeoutMs = 45000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error(`タイムアウトしました (${Math.round(timeoutMs / 1000)}秒)`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function renderPdfPagesToBase64Png(arrayBuffer, maxPages = 2, onPage = null) {
   await ensurePdfJs();
   const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
   const count = Math.min(pdf.numPages, maxPages);
   const images = [];
   for (let p = 1; p <= count; p++) {
+    if (onPage) onPage(p, count);
     const page = await pdf.getPage(p);
-    const viewport = page.getViewport({ scale: 2.0 });
+    const viewport = page.getViewport({ scale: 1.5 });
     const canvas = document.createElement('canvas');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
@@ -565,8 +606,8 @@ async function renderPdfPagesToBase64Png(arrayBuffer, maxPages = 2) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    const dataUrl = canvas.toDataURL('image/png');
-    images.push(dataUrl.split(',')[1]);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    images.push({ mimeType: 'image/jpeg', data: dataUrl.split(',')[1] });
   }
   return images;
 }

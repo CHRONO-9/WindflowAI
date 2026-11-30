@@ -248,6 +248,7 @@ export const GENRES = [
 ];
 
 export const LENGTH_OPTIONS = [
+  { id: 'auto', name: '原曲通り (読込小節数に合わせる)' },
   { id: 8, name: '8小節 (ショート / ワンコーラス抜粋)' },
   { id: 16, name: '16小節 (標準 / A-B構成)' },
   { id: 32, name: '32小節 (フルコーラス / AABA)' }

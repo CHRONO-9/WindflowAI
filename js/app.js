@@ -29,6 +29,10 @@ const state = {
   key: 'C',
   bpm: 120,
   timeSignature: '4/4',
+  chordsText: '',
+  melodyText: '',
+  importedLeadSheet: null,
+  importedPdfFile: null,
   parts: ENSEMBLE_PRESETS[0].parts.map(p => ({ ...p })),
   genre: 'jazz',
   direction: 'gorgeous',
@@ -36,11 +40,11 @@ const state = {
   difficulty: 'intermediate',
   swapInterval: ENSEMBLE_PRESETS[0].defaultSwapInterval || 0,
   transposed: true,
-  activeView: 'pianoroll', // 'pianoroll' | 'score'
+  selectedScorePart: 'all',
   arrangement: null,
   currentBeat: 0,
   apiKey: localStorage.getItem(STORAGE_KEY_API) || '',
-  apiModel: localStorage.getItem(STORAGE_KEY_MODEL) || 'gemini-2.5-flash'
+  apiModel: localStorage.getItem(STORAGE_KEY_MODEL) || 'gemini-4-hydrogen'
 };
 
 const audio = new WindAudioEngine();
@@ -60,8 +64,9 @@ const el = {
   apiStatusLabel: document.getElementById('apiStatusLabel'),
 
   fileImport: document.getElementById('fileImport'),
-  inputChords: document.getElementById('inputChords'),
-  inputMelody: document.getElementById('inputMelody'),
+  importedFileInfo: document.getElementById('importedFileInfo'),
+  importProgressWrap: document.getElementById('importProgressWrap'),
+  importProgressBar: document.getElementById('importProgressBar'),
 
   selectEnsemble: document.getElementById('selectEnsemble'),
   partsList: document.getElementById('partsList'),
@@ -73,12 +78,14 @@ const el = {
   selectDifficulty: document.getElementById('selectDifficulty'),
   selectRoleSwap: document.getElementById('selectRoleSwap'),
   btnGenerate: document.getElementById('btnGenerate'),
+  btnArrangeDuo: document.getElementById('btnArrangeDuo'),
+  duoResultBox: document.getElementById('duoResultBox'),
+  duoStatusText: document.getElementById('duoStatusText'),
+  duoAudioPlayer: document.getElementById('duoAudioPlayer'),
+  duoLinks: document.getElementById('duoLinks'),
 
-  tabPianoRoll: document.getElementById('tabPianoRoll'),
   tabScore: document.getElementById('tabScore'),
   engineNote: document.getElementById('engineNote'),
-  pianoRollView: document.getElementById('pianoRollView'),
-  pianoRollCanvas: document.getElementById('pianoRollCanvas'),
   scoreView: document.getElementById('scoreView'),
 
   mixerArea: document.getElementById('mixerArea'),
@@ -87,8 +94,11 @@ const el = {
 
   apiModal: document.getElementById('apiModal'),
   inputApiKey: document.getElementById('inputApiKey'),
+  selectApiModel: document.getElementById('selectApiModel'),
   inputApiModel: document.getElementById('inputApiModel'),
+  apiTestResult: document.getElementById('apiTestResult'),
   btnClearApiKey: document.getElementById('btnClearApiKey'),
+  btnTestApiKey: document.getElementById('btnTestApiKey'),
   btnCloseModal: document.getElementById('btnCloseModal'),
   btnSaveApiKey: document.getElementById('btnSaveApiKey')
 };
@@ -101,7 +111,7 @@ function init() {
   renderPartsList();
   updateApiBadge();
   bindEvents();
-  el.engineNote.textContent = 'PDF / MIDI / MusicXML を読み込むか、コードとメロディを入力して「AI管楽器アレンジを生成」を押してください';
+  el.engineNote.textContent = 'PDF / MIDI / MusicXML を読み込んで「AI管楽器アレンジを生成」を押してください';
 }
 
 function populateSelects() {
@@ -212,26 +222,39 @@ function renderPartsList() {
 }
 
 async function runGenerate(customInstruction = '') {
+  if (!state.apiKey || state.apiKey.trim().length <= 10) {
+    el.engineNote.textContent = 'Gemini APIキーが未設定です。右上の「API未設定」からAPIキーを登録してください。';
+    return;
+  }
+
   el.btnGenerate.disabled = true;
   el.btnGenerate.textContent = '生成中...';
-  el.engineNote.textContent = state.apiKey ? 'Gemini APIで管楽器アレンジを生成中...' : 'デモエンジンで生成中...';
+  el.engineNote.textContent = `Gemini API (${state.apiModel}) で管楽器アレンジを生成中...`;
 
   try {
-    const leadSheet = parseLeadSheetText({
-      title: state.title,
-      key: state.key,
-      bpm: Number(el.inputBpm.value) || state.bpm,
-      timeSignature: state.timeSignature,
-      chordsText: el.inputChords.value,
-      melodyText: el.inputMelody.value
-    });
+    const bpm = Number(el.inputBpm.value) || state.bpm;
+    const leadSheet = state.importedLeadSheet
+      ? { ...state.importedLeadSheet, bpm }
+      : parseLeadSheetText({
+          title: state.title,
+          key: state.key,
+          bpm,
+          timeSignature: state.timeSignature,
+          chordsText: state.chordsText,
+          melodyText: state.melodyText
+        });
+
+    const rawLen = el.selectLength.value;
+    const lengthBars = rawLen === 'auto'
+      ? (leadSheet.measures?.length || 16)
+      : (Number(rawLen) || 16);
 
     const arr = await generateArrangement({
       leadSheet,
       parts: state.parts,
       direction: el.selectDirection.value,
       genre: el.selectGenre.value,
-      lengthBars: Number(el.selectLength.value) || 16,
+      lengthBars,
       difficulty: el.selectDifficulty.value,
       swapInterval: Number(el.selectRoleSwap.value) || 0,
       customInstruction,
@@ -246,172 +269,161 @@ async function runGenerate(customInstruction = '') {
     renderStage();
   } catch (err) {
     el.engineNote.textContent = `エラー: ${err.message}`;
+    const existingErr = el.scoreView.querySelector('.api-test-result.err');
+    if (existingErr) existingErr.remove();
+    const errBanner = document.createElement('div');
+    errBanner.className = 'api-test-result err';
+    errBanner.style.marginBottom = '10px';
+    errBanner.textContent = `アレンジ生成エラー: ${err.message}`;
+    el.scoreView.prepend(errBanner);
   } finally {
     el.btnGenerate.disabled = false;
     el.btnGenerate.textContent = '✦ AI管楽器アレンジを生成';
   }
 }
 
+let osmdInstance = null;
+let scoreRenderToken = 0;
+
 function renderStage() {
-  if (!state.arrangement) return;
-  if (state.activeView === 'pianoroll') {
-    el.pianoRollView.style.display = 'block';
-    el.scoreView.style.display = 'none';
-    drawPianoRoll();
-  } else {
-    el.pianoRollView.style.display = 'none';
-    el.scoreView.style.display = 'block';
-    renderScoreTable();
-  }
+  if (!state.arrangement && !state.importedLeadSheet) return;
+  renderScore();
 }
 
 /**
- * DAW風マルチトラック・ピアノロール描画
+ * パート別スコア（OpenSheetMusicDisplay による五線譜表示）
  */
-function drawPianoRoll() {
+async function renderScore() {
   const arr = state.arrangement;
-  if (!arr) return;
+  if (!arr && !state.importedLeadSheet) return;
 
-  const canvas = el.pianoRollCanvas;
-  const ctx = canvas.getContext('2d');
-  const headerW = 148;
-  const rulerH = 44;
-  const laneH = 74;
-  const beatW = 36;
-
-  const totalW = headerW + arr.totalBeats * beatW + 30;
-  const totalH = rulerH + arr.tracks.length * laneH + 20;
-
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = totalW * dpr;
-  canvas.height = totalH * dpr;
-  canvas.style.width = `${totalW}px`;
-  canvas.style.height = `${totalH}px`;
-  ctx.scale(dpr, dpr);
-
-  // 背景
-  ctx.fillStyle = '#090c12';
-  ctx.fillRect(0, 0, totalW, totalH);
-
-  // ルーラー背景
-  ctx.fillStyle = '#111723';
-  ctx.fillRect(0, 0, totalW, rulerH);
-  ctx.strokeStyle = '#252f44';
-  ctx.beginPath();
-  ctx.moveTo(0, rulerH);
-  ctx.lineTo(totalW, rulerH);
-  ctx.stroke();
-
-  // 小節グリッド & コードネーム
-  for (let m = 0; m < arr.totalBars; m++) {
-    const x = headerW + m * arr.beatsPerBar * beatW;
-    ctx.strokeStyle = '#2c3852';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, totalH);
-    ctx.stroke();
-
-    // 拍グリッド
-    ctx.strokeStyle = '#171f2e';
-    for (let b = 1; b < arr.beatsPerBar; b++) {
-      const bx = x + b * beatW;
-      ctx.beginPath();
-      ctx.moveTo(bx, rulerH);
-      ctx.lineTo(bx, totalH);
-      ctx.stroke();
+  if (state.selectedScorePart === 'leadsheet' && !state.importedLeadSheet) {
+    state.selectedScorePart = 'all';
+  } else if (state.selectedScorePart !== 'all' && state.selectedScorePart !== 'leadsheet') {
+    const idx = Number(state.selectedScorePart);
+    if (!arr || Number.isNaN(idx) || !arr.tracks[idx]) {
+      state.selectedScorePart = arr ? 'all' : 'leadsheet';
     }
-
-    // 小節番号
-    ctx.fillStyle = '#8b9bb4';
-    ctx.font = '600 10px monospace';
-    ctx.fillText(`M${m + 1}`, x + 5, 14);
-
-    // コードシンボル
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = '700 12px monospace';
-    ctx.fillText(arr.chords[m] || '', x + 5, 34);
   }
 
-  // トラックレーン描画
-  arr.tracks.forEach((track, tIdx) => {
-    const y = rulerH + tIdx * laneH;
-    const inst = INSTRUMENTS[track.instrumentId] || INSTRUMENTS.trumpet;
-    const shift = state.transposed ? inst.transpose : 0;
+  el.scoreView.innerHTML = '';
 
-    // レーン背景
-    ctx.fillStyle = tIdx % 2 === 0 ? '#0c1018' : '#0f141e';
-    ctx.fillRect(headerW, y, totalW - headerW, laneH);
+  const toolbar = document.createElement('div');
+  toolbar.className = 'score-toolbar';
 
-    // トラックヘッダー
-    ctx.fillStyle = '#131926';
-    ctx.fillRect(0, y, headerW, laneH);
-    ctx.fillStyle = track.color;
-    ctx.fillRect(0, y, 5, laneH);
+  const makeBtn = (value, label, color = null) => {
+    const btn = document.createElement('button');
+    btn.className = `score-part-btn${state.selectedScorePart === value ? ' active' : ''}`;
+    if (color) {
+      const dot = document.createElement('span');
+      dot.className = 'score-part-dot';
+      dot.style.background = color;
+      btn.appendChild(dot);
+    }
+    btn.appendChild(document.createTextNode(label));
+    btn.onclick = () => {
+      state.selectedScorePart = value;
+      renderScore();
+    };
+    return btn;
+  };
 
-    ctx.fillStyle = track.muted ? '#5b677d' : '#e6edf7';
-    ctx.font = '700 12px sans-serif';
-    ctx.fillText(track.label, 12, y + 26);
+  if (state.importedLeadSheet) {
+    toolbar.appendChild(makeBtn('leadsheet', '原曲リードシート', '#fbbf24'));
+  }
+  if (arr) {
+    toolbar.appendChild(makeBtn('all', '総譜 (全パート)'));
+    arr.tracks.forEach((track, idx) => {
+      const inst = INSTRUMENTS[track.instrumentId] || INSTRUMENTS.trumpet;
+      const keyInfo = state.transposed ? inst.keyLabel : 'C';
+      toolbar.appendChild(makeBtn(String(idx), `${track.label} (${keyInfo})`, track.color));
+    });
+  }
+  el.scoreView.appendChild(toolbar);
 
-    ctx.fillStyle = '#8b9bb4';
-    ctx.font = '10px monospace';
-    const keyInfo = state.transposed ? `in ${inst.keyLabel}` : 'in C (実音)';
-    ctx.fillText(`${track.role.toUpperCase()} · ${keyInfo}`, 12, y + 44);
-
-    // 区切り線
-    ctx.strokeStyle = '#1e273a';
-    ctx.beginPath();
-    ctx.moveTo(0, y + laneH);
-    ctx.lineTo(totalW, y + laneH);
-    ctx.stroke();
-
-    // ノートブロック描画（音高をレーン内Y座標にマッピング）
-    const notes = track.notes;
-    if (notes.length > 0) {
-      const minP = Math.min(...notes.map(n => n.midi)) - 2;
-      const maxP = Math.max(...notes.map(n => n.midi)) + 2;
-      const span = Math.max(12, maxP - minP);
-
-      for (const n of notes) {
-        const nx = headerW + n.startBeat * beatW + 1;
-        const nw = Math.max(10, n.duration * beatW - 2);
-        const normY = 1 - (n.midi - minP) / span;
-        const ny = y + 8 + normY * (laneH - 26);
-        const nh = 16;
-
-        ctx.fillStyle = track.muted ? 'rgba(100,116,139,0.35)' : track.color;
-        ctx.globalAlpha = track.muted ? 0.45 : 0.88;
-        ctx.beginPath();
-        ctx.roundRect(nx, ny, nw, nh, 3);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-
-        if (nw >= 24) {
-          ctx.fillStyle = '#070a10';
-          ctx.font = '700 10px monospace';
-          ctx.fillText(midiToNoteName(n.midi + shift), nx + 4, ny + 12);
-        }
+  const buildLeadSheetArrangement = (ls) => {
+    const bpb = ls.beatsPerBar || 4;
+    const notes = [];
+    ls.measures.forEach((m, mIdx) => {
+      const barStart = mIdx * bpb;
+      for (const n of m.notes) {
+        if (n.midi === null || n.midi === undefined) continue;
+        notes.push({
+          midi: n.midi,
+          startBeat: barStart + (n.startBeat || 0),
+          duration: n.duration || 1
+        });
       }
-    }
-  });
+    });
+    return {
+      title: `${ls.title} (原曲リードシート)`,
+      bpm: ls.bpm || 120,
+      beatsPerBar: bpb,
+      totalBars: ls.measures.length,
+      chords: ls.measures.map(m => m.chord),
+      tracks: [{
+        instrumentId: 'flute',
+        label: '原曲リードシート',
+        color: '#fbbf24',
+        notes
+      }]
+    };
+  };
 
-  // 再生ヘッド
-  const playX = headerW + state.currentBeat * beatW;
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(playX, 0);
-  ctx.lineTo(playX, totalH);
-  ctx.stroke();
+  const OSMD = window.opensheetmusicdisplay?.OpenSheetMusicDisplay;
+  if (!OSMD) {
+    const fallbackWrap = document.createElement('div');
+    const fallbackArr = state.selectedScorePart === 'leadsheet' && state.importedLeadSheet
+      ? buildLeadSheetArrangement(state.importedLeadSheet)
+      : arr;
+    fallbackWrap.innerHTML = buildScoreTableHtml(fallbackArr);
+    el.scoreView.appendChild(fallbackWrap);
+    return;
+  }
+
+  const paper = document.createElement('div');
+  paper.className = 'score-sheet-paper';
+  paper.innerHTML = '<div class="score-loading">五線譜を生成中...</div>';
+  el.scoreView.appendChild(paper);
+
+  const token = ++scoreRenderToken;
+  const isLeadSheet = state.selectedScorePart === 'leadsheet' && state.importedLeadSheet;
+  let xml;
+  if (isLeadSheet && state.importedLeadSheet.rawMusicXml) {
+    xml = state.importedLeadSheet.rawMusicXml;
+  } else {
+    const targetArr = isLeadSheet
+      ? buildLeadSheetArrangement(state.importedLeadSheet)
+      : (state.selectedScorePart === 'all'
+        ? arr
+        : { ...arr, tracks: [arr.tracks[Number(state.selectedScorePart)]] });
+    xml = exportToMusicXML(targetArr, isLeadSheet ? false : state.transposed);
+  }
+
+  try {
+    paper.innerHTML = '';
+    osmdInstance = new OSMD(paper, {
+      autoResize: true,
+      backend: 'svg',
+      drawTitle: true,
+      drawPartNames: true,
+      drawMeasureNumbers: true,
+      drawingParameters: 'compacttight'
+    });
+    osmdInstance.Zoom = 0.85;
+    await osmdInstance.load(xml);
+    if (token !== scoreRenderToken) return;
+    osmdInstance.render();
+  } catch (err) {
+    if (token !== scoreRenderToken) return;
+    paper.innerHTML = `<div class="score-loading">五線譜の描画に失敗しました: ${err.message}</div>` + buildScoreTableHtml(arr);
+  }
 }
 
 /**
- * パート別スコア（記譜音）テーブル
+ * フォールバック用：パート別スコア（記譜音）テーブル HTML 生成
  */
-function renderScoreTable() {
-  const arr = state.arrangement;
-  if (!arr) return;
-
+function buildScoreTableHtml(arr) {
   let html = `<table class="score-table"><thead><tr><th>パート (${state.transposed ? '移調譜' : '実音 C'})</th>`;
   for (let m = 0; m < arr.totalBars; m++) {
     html += `<th>M${m + 1}<br><span style="color:#fbbf24">${arr.chords[m] || ''}</span></th>`;
@@ -433,7 +445,7 @@ function renderScoreTable() {
     html += '</tr>';
   }
   html += '</tbody></table>';
-  el.scoreView.innerHTML = html;
+  return html;
 }
 
 /**
@@ -499,7 +511,7 @@ function updateApiBadge() {
     el.apiStatusLabel.textContent = 'GEMINI AI';
   } else {
     el.btnApiSettings.classList.remove('ai-ready');
-    el.apiStatusLabel.textContent = 'DEMO MODE';
+    el.apiStatusLabel.textContent = 'API未設定';
   }
 }
 
@@ -510,7 +522,6 @@ function bindEvents() {
     const bar = Math.floor(beat / bpb) + 1;
     const beatInBar = Math.floor(beat % bpb) + 1;
     el.lcdPosition.textContent = `${String(bar).padStart(2, '0')} : ${beatInBar}`;
-    if (state.activeView === 'pianoroll') drawPianoRoll();
   };
 
   audio.onStop = () => {
@@ -555,6 +566,7 @@ function bindEvents() {
       state.parts = preset.parts.map(p => ({ ...p }));
       state.swapInterval = preset.defaultSwapInterval || 0;
       el.selectRoleSwap.value = String(state.swapInterval);
+      if (state.selectedScorePart === 'leadsheet') state.selectedScorePart = 'all';
       renderPartsList();
       runGenerate();
     }
@@ -567,26 +579,25 @@ function bindEvents() {
 
   el.btnGenerate.onclick = () => {
     audio.stop(true);
+    if (state.selectedScorePart === 'leadsheet') state.selectedScorePart = 'all';
     runGenerate();
   };
 
   el.btnRefine.onclick = () => {
     audio.stop(true);
+    if (state.selectedScorePart === 'leadsheet') state.selectedScorePart = 'all';
     runGenerate(el.inputRefine.value);
   };
 
-  el.tabPianoRoll.onclick = () => {
-    state.activeView = 'pianoroll';
-    el.tabPianoRoll.classList.add('active');
-    el.tabScore.classList.remove('active');
-    renderStage();
-  };
-
-  el.tabScore.onclick = () => {
-    state.activeView = 'score';
-    el.tabScore.classList.add('active');
-    el.tabPianoRoll.classList.remove('active');
-    renderStage();
+  let hideProgressTimer = null;
+  const setImportProgress = (percent, message = '') => {
+    if (hideProgressTimer) {
+      clearTimeout(hideProgressTimer);
+      hideProgressTimer = null;
+    }
+    el.importProgressWrap.style.display = 'block';
+    el.importProgressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    if (message) el.importedFileInfo.textContent = message;
   };
 
   // PDF / MIDI / MusicXML（ピアノ譜含む）インポート -> リードシート変換
@@ -595,33 +606,57 @@ function bindEvents() {
     if (!file) return;
     audio.stop(true);
     el.engineNote.textContent = `「${file.name}」を解析中...`;
+    el.importedFileInfo.title = file.name;
+    el.importedFileInfo.classList.remove('loaded');
+    setImportProgress(5, `読み込み中: ${file.name}`);
     try {
       let ls;
       if (/\.pdf$/i.test(file.name)) {
+        state.importedPdfFile = file;
         const buf = await file.arrayBuffer();
         ls = await parsePdfToLeadSheet(buf, file.name, {
           apiKey: state.apiKey,
-          model: state.apiModel
+          model: state.apiModel,
+          onProgress: (pct, msg) => setImportProgress(pct, `${file.name}: ${msg}`)
         });
       } else if (/\.(mid|midi)$/i.test(file.name)) {
+        setImportProgress(35, `${file.name}: MIDIを解析中...`);
         const buf = await file.arrayBuffer();
         ls = parseMidiToLeadSheet(buf, file.name);
       } else {
+        setImportProgress(35, `${file.name}: MusicXMLを解析中...`);
         const text = await file.text();
         ls = parseMusicXmlToLeadSheet(text, file.name);
       }
       state.title = ls.title;
       state.bpm = ls.bpm;
       state.key = ls.key;
+      state.timeSignature = ls.timeSignature || '4/4';
+      state.importedLeadSheet = ls;
+      state.selectedScorePart = 'leadsheet';
+      el.selectLength.value = 'auto';
       el.inputBpm.value = ls.bpm;
       el.lcdKey.textContent = ls.key;
-      el.inputChords.value = ls.chordsText;
-      el.inputMelody.value = ls.melodyText;
+      state.chordsText = ls.chordsText || '';
+      state.melodyText = ls.melodyText || '';
+      const noteCount = ls.measures.reduce((sum, m) => sum + m.notes.filter(n => n.midi !== null).length, 0);
+      const summary = `${ls.measures.length}小節 / メロディ${noteCount}音`;
+      setImportProgress(80, `リードシート描画・アレンジ生成中...`);
+      renderScore();
       await runGenerate();
-      if (ls.parseNote) {
-        el.engineNote.textContent = `${ls.parseNote} / ${el.engineNote.textContent}`;
-      }
+      setImportProgress(100, `読込済: ${file.name} (${summary})`);
+      el.importedFileInfo.title = `${file.name} (${summary})`;
+      el.importedFileInfo.classList.add('loaded');
+      el.engineNote.textContent = ls.parseNote
+        ? `${ls.parseNote} (${summary}) / ${el.engineNote.textContent}`
+        : `${summary} / ${el.engineNote.textContent}`;
+      hideProgressTimer = setTimeout(() => {
+        el.importProgressWrap.style.display = 'none';
+      }, 1200);
     } catch (err) {
+      el.importProgressWrap.style.display = 'none';
+      el.importedFileInfo.textContent = `読込失敗: ${file.name}`;
+      el.importedFileInfo.classList.remove('loaded');
       alert(`読み込みエラー: ${err.message}`);
     } finally {
       e.target.value = '';
@@ -629,6 +664,87 @@ function bindEvents() {
   };
 
   // エクスポート
+  el.btnArrangeDuo.onclick = async () => {
+    if (!state.importedPdfFile) {
+      alert('先に「1. リードシート / 楽譜入力」から PDF ファイルを読み込んでください。');
+      return;
+    }
+
+    const diffMap = {
+      beginner: 'star1',
+      easy: 'star2',
+      intermediate: 'star2',
+      advanced: 'star4',
+      expert: 'star5',
+    };
+    const level = diffMap[el.selectDifficulty.value] || 'star2';
+    const genreLabel = el.selectGenre.options[el.selectGenre.selectedIndex]?.text || 'クラシック・室内楽風';
+    const dirLabel = el.selectDirection.options[el.selectDirection.selectedIndex]?.text || '';
+    const swapVal = Number(el.selectRoleSwap.value || 0);
+    const role = swapVal > 0 ? '掛け合い多め（コール＆レスポンス、合いの手）' : '1st主旋律 ＋ 2ndハモリ・対旋律中心';
+
+    el.btnArrangeDuo.disabled = true;
+    el.btnArrangeDuo.textContent = '🎼 2管アレンジ生成中（MuseScore / MP3出力）...';
+    el.duoResultBox.style.display = 'block';
+    el.duoStatusText.textContent = `Antigravity (agy) と MuseScore 4 で生成しています... (${state.importedPdfFile.name})`;
+    el.duoAudioPlayer.style.display = 'none';
+    el.duoLinks.innerHTML = '';
+
+    try {
+      const buf = await state.importedPdfFile.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      const pdfBase64 = btoa(binary);
+
+      const res = await fetch('/api/arrange-duo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: state.importedPdfFile.name,
+          pdf_base64: pdfBase64,
+          style: dirLabel ? `${genreLabel}（${dirLabel}）` : genreLabel,
+          level,
+          role,
+          structure: '短いイントロ・エンディングを追加',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+      el.duoStatusText.textContent = '✓ 2管アレンジ（PDF / MP3 / MuseScore）の生成が完了しました';
+      const files = data.files || {};
+      if (files['score.mp3']) {
+        el.duoAudioPlayer.src = files['score.mp3'];
+        el.duoAudioPlayer.style.display = 'block';
+      }
+
+      const labels = [
+        ['score.pdf', 'スコアPDF'],
+        ['flute1.pdf', 'Flute 1 PDF'],
+        ['flute2.pdf', 'Flute 2 PDF'],
+        ['score.mscz', 'MuseScore (.mscz)'],
+        ['score.mp3', 'MP3ダウンロード'],
+        ['score.musicxml', 'MusicXML'],
+      ];
+      for (const [key, label] of labels) {
+        if (!files[key]) continue;
+        const a = document.createElement('a');
+        a.href = files[key];
+        a.target = '_blank';
+        a.download = '';
+        a.className = 'btn btn-sm';
+        a.textContent = label;
+        el.duoLinks.appendChild(a);
+      }
+    } catch (err) {
+      el.duoStatusText.textContent = `エラー: ${err.message}`;
+    } finally {
+      el.btnArrangeDuo.disabled = false;
+      el.btnArrangeDuo.textContent = '🎼 2管アレンジ生成（PDF / MP3出力）';
+    }
+  };
+
   el.btnExportXml.onclick = () => {
     if (!state.arrangement) return;
     const xml = exportToMusicXML(state.arrangement, state.transposed);
@@ -644,15 +760,75 @@ function bindEvents() {
   };
 
   // API設定モーダル
+  el.selectApiModel.onchange = () => {
+    const isCustom = el.selectApiModel.value === '__custom__';
+    el.inputApiModel.style.display = isCustom ? 'block' : 'none';
+    if (isCustom && !el.inputApiModel.value) {
+      el.inputApiModel.focus();
+    }
+  };
   el.btnApiSettings.onclick = () => {
     el.inputApiKey.value = state.apiKey;
-    el.inputApiModel.value = state.apiModel;
+    el.apiTestResult.style.display = 'none';
+    const hasOption = Array.from(el.selectApiModel.options).some(o => o.value === state.apiModel && o.value !== '__custom__');
+    if (hasOption) {
+      el.selectApiModel.value = state.apiModel;
+      el.inputApiModel.style.display = 'none';
+    } else {
+      el.selectApiModel.value = '__custom__';
+      el.inputApiModel.value = state.apiModel;
+      el.inputApiModel.style.display = 'block';
+    }
     el.apiModal.classList.add('open');
+  };
+  el.btnTestApiKey.onclick = async () => {
+    const key = el.inputApiKey.value.trim();
+    const selected = el.selectApiModel.value;
+    const model = (selected === '__custom__' ? el.inputApiModel.value.trim() : selected) || 'gemini-4-hydrogen';
+    el.apiTestResult.style.display = 'block';
+    if (!key) {
+      el.apiTestResult.className = 'api-test-result err';
+      el.apiTestResult.textContent = '✗ Gemini API Key を入力してください。';
+      return;
+    }
+    el.btnTestApiKey.disabled = true;
+    el.apiTestResult.className = 'api-test-result';
+    el.apiTestResult.textContent = `${model} に接続テスト中...`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'Reply with OK.' }] }],
+          generationConfig: { maxOutputTokens: 8, temperature: 0 }
+        })
+      });
+      if (res.ok) {
+        el.apiTestResult.className = 'api-test-result ok';
+        el.apiTestResult.textContent = `✓ 接続成功: ${model} は利用可能です。`;
+      } else {
+        const data = await res.json().catch(() => ({}));
+        const msg = data?.error?.message || `HTTP ${res.status}`;
+        el.apiTestResult.className = 'api-test-result err';
+        el.apiTestResult.textContent = `✗ エラー (HTTP ${res.status}): ${msg}`;
+      }
+    } catch (err) {
+      el.apiTestResult.className = 'api-test-result err';
+      el.apiTestResult.textContent = `✗ 接続エラー: ${err.name === 'AbortError' ? 'タイムアウト (15秒)' : err.message}`;
+    } finally {
+      clearTimeout(timer);
+      el.btnTestApiKey.disabled = false;
+    }
   };
   el.btnCloseModal.onclick = () => el.apiModal.classList.remove('open');
   el.btnSaveApiKey.onclick = () => {
     state.apiKey = el.inputApiKey.value.trim();
-    state.apiModel = el.inputApiModel.value.trim() || 'gemini-2.5-flash';
+    const selected = el.selectApiModel.value;
+    state.apiModel = (selected === '__custom__' ? el.inputApiModel.value.trim() : selected) || 'gemini-4-hydrogen';
     localStorage.setItem(STORAGE_KEY_API, state.apiKey);
     localStorage.setItem(STORAGE_KEY_MODEL, state.apiModel);
     updateApiBadge();

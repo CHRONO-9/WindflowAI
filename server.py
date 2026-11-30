@@ -1,21 +1,80 @@
 """
 WindFlow AI ローカルサーバー
-- 静的ファイル配信（index.html, js/, css/）
+- 静的ファイル配信（index.html, js/, css/, arrangements/）
 - POST /api/omr : アップロードされたPDFを Audiveris で MusicXML に高精度変換して返す
 - GET  /api/omr/status : Audiveris の利用可否を返す
+- POST /api/arrange-duo : Antigravity CLI (agy) 経由でフルート2管アレンジを生成する（APIキー不要）
+- GET  /api/arrange-duo/status : agy CLI / MuseScore 4 の利用可否を返す
 """
+import base64
 import http.server
 import json
 import os
+import re
 import shutil
 import socketserver
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 PORT = 8080
 BASE_DIR = Path(__file__).resolve().parent
+ARRANGEMENTS_DIR = BASE_DIR / "arrangements"
+
+ENSEMBLE_PRESETS = {
+    "2": (2, "フルート二重奏（Flute 1, Flute 2）"),
+    "3": (3, "フルート三重奏（Flute 1, Flute 2, Flute 3）"),
+    "4": (4, "フルート四重奏（Flute 1, Flute 2, Flute 3, Flute 4）"),
+    "5": (5, "フルート五重奏（Flute 1〜Flute 5）"),
+    "flute_alto": (2, "フルート二重奏（Flute + Alto Flute [in G, 移調-5]）"),
+    "flute_bass": (2, "フルート二重奏（Flute + Bass Flute [8vb, 移調-12]）"),
+    "flute_alto_bass": (3, "フルート三重奏（Flute + Alto Flute [in G] + Bass Flute [8vb]）"),
+    "flute2_alto_bass": (4, "フルート四重奏（Flute 1, Flute 2 + Alto Flute [in G] + Bass Flute [8vb]）"),
+}
+
+
+def extract_part_names(score_xml_path: Path) -> dict[str, str]:
+    """_score.musicxml の <part-name> を読み取り flute1.pdf -> パート名 の辞書を返す"""
+    names: dict[str, str] = {}
+    if not score_xml_path.exists():
+        return names
+    try:
+        root = ET.parse(score_xml_path).getroot()
+        part_list = root.find("part-list")
+        if part_list is not None:
+            for idx, sp in enumerate(part_list.findall("score-part"), start=1):
+                pname = (sp.findtext("part-name") or "").strip()
+                if pname:
+                    names[f"flute{idx}.pdf"] = pname
+    except Exception:
+        pass
+    return names
+
+
+def find_agy():
+    candidates = [
+        shutil.which("agy"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "agy", "bin", "agy.exe"),
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+
+def find_musescore():
+    candidates = [
+        shutil.which("MuseScore4"),
+        shutil.which("mscore"),
+        r"C:\Program Files\MuseScore 4\bin\MuseScore4.exe",
+        r"C:\Program Files (x86)\MuseScore 4\bin\MuseScore4.exe",
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return None
 
 
 def find_audiveris():
@@ -54,6 +113,69 @@ def extract_musicxml_from_dir(out_dir: Path) -> str:
     raise RuntimeError("Audiverisの出力からMusicXMLファイルが見つかりませんでした。")
 
 
+def run_flute_duo_agy(
+    agy_exe: str,
+    input_path: Path,
+    ensemble_desc: str,
+    style: str,
+    level: str,
+    role: str,
+    structure: str,
+    transpose: str,
+    tempo: str,
+    chords: str,
+    articulation: str,
+) -> str:
+    stem = input_path.stem
+    score_xml_path = input_path.parent / f"{stem}_score.musicxml"
+    is_xml = input_path.suffix.lower() in (".musicxml", ".xml", ".mxl")
+    read_hint = (
+        "入力は MusicXML のため、Python で音符・拍子・調号・コードを直接解析してください（PDF画像処理は不要）。"
+        if is_xml
+        else "入力は PDF のため、内容を正確に読み取ってからアレンジしてください。"
+    )
+    prompt = (
+        f"flute-duo-arranger スキルを使って、次の入力から {ensemble_desc} のアレンジを作成してください。\n"
+        f"- 入力ファイル: {input_path}\n"
+        f"- 出力スコアMusicXML: {score_xml_path}\n"
+        f"- 編成: {ensemble_desc}\n"
+        f"- スタイル: {style}\n"
+        f"- 難易度: {level}\n"
+        f"- 役割分担: {role}\n"
+        f"- 構成指定: {structure}\n"
+        f"- 移調（キー）: {transpose}\n"
+        f"- テンポ: {tempo}\n"
+        f"- 譜面上のコード表示: {chords}\n"
+        f"- 強弱・アーティキュレーション: {articulation}\n"
+        f"高速化ルール: ask_question は呼ばず、{read_hint} "
+        f"styles.md の移調・音域ルール（Alto Flute は in G / chromatic -5、Bass Flute は 8vb / chromatic -12）に従い、"
+        f"出力は {score_xml_path} の1ファイルだけを作成し、最後に次の1コマンドを実行してパート分割・検証・MuseScore4書き出しを一括完了してください:\n"
+        f'python .agents/skills/flute-duo-arranger/scripts/render_ensemble.py "{score_xml_path}" --level {level}'
+    )
+    cmd = [
+        agy_exe,
+        "-p",
+        prompt,
+        "--output-format",
+        "json",
+        "--dangerously-skip-permissions",
+    ]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(BASE_DIR),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"agy 実行失敗 (code {proc.returncode}): {detail[-400:]}")
+    return proc.stdout.strip()
+
+
 class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(BASE_DIR), **kwargs)
@@ -67,13 +189,73 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/api/arrangements":
+            items = []
+            if ARRANGEMENTS_DIR.exists():
+                for d in sorted(ARRANGEMENTS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                    if not d.is_dir():
+                        continue
+                    stem = d.name
+                    files = {}
+                    suffixes = (
+                        "_score.musicxml",
+                        "_score.mscz",
+                        "_score.pdf",
+                        "_score.mp3",
+                        "_flute1.pdf",
+                        "_flute2.pdf",
+                        "_flute3.pdf",
+                        "_flute4.pdf",
+                        "_flute5.pdf",
+                    )
+                    for suffix in suffixes:
+                        p = d / f"{stem}{suffix}"
+                        if p.exists():
+                            files[suffix.lstrip("_")] = f"/arrangements/{stem}/{p.name}"
+                    if files:
+                        part_names = extract_part_names(d / f"{stem}_score.musicxml")
+                        items.append({"name": stem, "files": files, "part_names": part_names})
+            self.send_json(200, {"arrangements": items})
+            return
         if self.path == "/api/omr/status":
             exe = find_audiveris()
             self.send_json(200, {"available": bool(exe), "path": exe or ""})
             return
+        if self.path == "/api/arrange-duo/status":
+            agy = find_agy()
+            ms = find_musescore()
+            self.send_json(
+                200,
+                {
+                    "available": bool(agy) and bool(ms),
+                    "agy": bool(agy),
+                    "agy_path": agy or "",
+                    "musescore": bool(ms),
+                    "musescore_path": ms or "",
+                },
+            )
+            return
         super().do_GET()
 
+    def do_DELETE(self):
+        if not self.path.startswith("/api/arrangements/"):
+            self.send_json(404, {"error": "Not Found"})
+            return
+        name = self.path.removeprefix("/api/arrangements/").strip("/")
+        if not name or "/" in name or "\\" in name or ".." in name:
+            self.send_json(400, {"error": "不正なアレンジ名です。"})
+            return
+        target = ARRANGEMENTS_DIR / name
+        if not target.exists() or not target.is_dir():
+            self.send_json(404, {"error": "対象のアレンジが見つかりません。"})
+            return
+        shutil.rmtree(target)
+        self.send_json(200, {"deleted": name})
+
     def do_POST(self):
+        if self.path == "/api/arrange-duo":
+            self.handle_arrange_duo()
+            return
         if self.path != "/api/omr":
             self.send_json(404, {"error": "Not Found"})
             return
@@ -119,6 +301,87 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             except Exception as e:
                 detail = (proc.stderr or proc.stdout or "")[-300:]
                 self.send_json(500, {"error": f"{e} {detail}".strip()})
+
+    def handle_arrange_duo(self):
+        agy_exe = find_agy()
+        if not agy_exe:
+            self.send_json(503, {"error": "Antigravity CLI (agy) が見つかりません。"})
+            return
+
+        content_len = int(self.headers.get("Content-Length", "0"))
+        if content_len <= 0 or content_len > 40 * 1024 * 1024:
+            self.send_json(400, {"error": "リクエストサイズが不正です（最大40MB）。"})
+            return
+
+        try:
+            payload = json.loads(self.rfile.read(content_len).decode("utf-8"))
+            file_b64 = payload.get("file_base64") or payload["pdf_base64"]
+            file_bytes = base64.b64decode(file_b64)
+        except Exception as e:
+            self.send_json(400, {"error": f"JSON / ファイルデコードエラー: {e}"})
+            return
+
+        orig_name = Path(payload.get("filename", "lead_sheet.pdf"))
+        ext = orig_name.suffix.lower()
+        if ext not in (".pdf", ".musicxml", ".xml", ".mxl"):
+            self.send_json(400, {"error": "対応していないファイル形式です（PDF / MusicXML / XML / MXL のみ）。"})
+            return
+
+        raw_name = orig_name.stem
+        safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", raw_name).strip("_") or "lead_sheet"
+        out_dir = ARRANGEMENTS_DIR / safe_stem
+        out_dir.mkdir(parents=True, exist_ok=True)
+        input_path = out_dir / f"{safe_stem}{ext}"
+        input_path.write_bytes(file_bytes)
+
+        ensemble_key = str(payload.get("ensemble") or payload.get("ensemble_size") or "2")
+        if ensemble_key in ENSEMBLE_PRESETS:
+            _, ensemble_desc = ENSEMBLE_PRESETS[ensemble_key]
+        else:
+            ensemble_desc = "フルート二重奏（Flute 1, Flute 2）"
+
+        style = payload.get("style", "クラシック・室内楽風")
+        level = payload.get("level", "star2")
+        role = payload.get("role", "掛け合い多め")
+        structure = payload.get("structure", "短いイントロ・エンディングを追加")
+        transpose = payload.get("transpose", "フルート向け最適キーへ自動移調（吹きやすい調を優先）")
+        tempo = payload.get("tempo", "原曲準拠")
+        chords = payload.get("chords", "スタイルに合わせる")
+        articulation = payload.get("articulation", "表現重視（スラー・強弱・ブレス詳細）")
+
+        try:
+            agent_reply = run_flute_duo_agy(
+                agy_exe, input_path, ensemble_desc, style, level, role, structure,
+                transpose, tempo, chords, articulation,
+            )
+        except subprocess.TimeoutExpired:
+            self.send_json(504, {"error": "agy の処理がタイムアウトしました（600秒）。"})
+            return
+        except Exception as e:
+            self.send_json(500, {"error": f"agy 実行エラー: {e}"})
+            return
+
+        files = {}
+        suffixes = (
+            "_score.musicxml",
+            "_score.mscz",
+            "_score.pdf",
+            "_score.mp3",
+            "_flute1.pdf",
+            "_flute2.pdf",
+            "_flute3.pdf",
+            "_flute4.pdf",
+            "_flute5.pdf",
+        )
+        for suffix in suffixes:
+            p = out_dir / f"{safe_stem}{suffix}"
+            if p.exists():
+                files[suffix.lstrip("_")] = f"/arrangements/{safe_stem}/{p.name}"
+
+        score_xml_path = out_dir / f"{safe_stem}_score.musicxml"
+        part_names = extract_part_names(score_xml_path)
+        musicxml = score_xml_path.read_text(encoding="utf-8", errors="replace") if score_xml_path.exists() else ""
+        self.send_json(200, {"files": files, "part_names": part_names, "musicxml": musicxml, "summary": agent_reply})
 
 
 class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):

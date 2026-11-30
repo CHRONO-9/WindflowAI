@@ -53,19 +53,22 @@ export function exportToMusicXML(arrangement, transposed = true) {
 
       let cursorDiv = 0;
       for (const n of barNotes) {
+        if (cursorDiv >= barDivs) break;
         const startDiv = Math.max(cursorDiv, Math.round((n.startBeat - barStart) * divisions));
+        if (startDiv >= barDivs) break;
         if (startDiv > cursorDiv) {
           measuresXml += xmlRest(startDiv - cursorDiv);
           cursorDiv = startDiv;
         }
-        const durDiv = Math.max(1, Math.min(barDivs - cursorDiv, Math.round(n.duration * divisions)));
+        const durDiv = Math.min(barDivs - cursorDiv, Math.max(1, Math.round(n.duration * divisions)));
         if (durDiv <= 0) continue;
         const writtenMidi = n.midi + shift;
         const p = midiToXmlPitch(writtenMidi, true);
+        const isDotted = durDiv === 3 || durDiv === 6 || durDiv === 12;
         measuresXml += `      <note>
         <pitch><step>${p.step}</step>${p.alter !== 0 ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>
         <duration>${durDiv}</duration>
-        <type>${divsToNoteType(durDiv)}</type>
+        <type>${divsToNoteType(durDiv)}</type>${isDotted ? '\n        <dot/>' : ''}
       </note>\n`;
         cursorDiv += durDiv;
       }
@@ -91,7 +94,8 @@ ${partsXml}
 }
 
 function xmlRest(durDiv) {
-  return `      <note><rest/><duration>${durDiv}</duration><type>${divsToNoteType(durDiv)}</type></note>\n`;
+  const isDotted = durDiv === 3 || durDiv === 6 || durDiv === 12;
+  return `      <note><rest/><duration>${durDiv}</duration><type>${divsToNoteType(durDiv)}</type>${isDotted ? '<dot/>' : ''}</note>\n`;
 }
 
 function divsToNoteType(d) {

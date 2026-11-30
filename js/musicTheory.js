@@ -30,7 +30,7 @@ export function midiToNoteName(midi, preferFlat = true) {
 
 export function noteNameToMidi(name) {
   if (!name || typeof name !== 'string') return null;
-  const trimmed = name.trim();
+  const trimmed = name.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
   if (trimmed === 'R' || trimmed === '-' || trimmed.toLowerCase() === 'rest') return null;
   const m = trimmed.match(/^([A-Ga-g])([#b]?)(-?\d)$/);
   if (!m) return null;
