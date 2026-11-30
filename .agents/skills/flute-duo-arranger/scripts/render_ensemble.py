@@ -281,6 +281,9 @@ def main() -> None:
         jobs.append((pxml, base_dir / f"{stem_prefix}_flute{idx}.pdf"))
 
     uploaded_targets: list[Path] = [score_xml]
+    summary_txt = base_dir / f"{stem_prefix}_summary.txt"
+    if summary_txt.exists():
+        uploaded_targets.append(summary_txt)
     for src, dst in jobs:
         run_musescore_export(ms_exe, src, dst)
         if dst.suffix.lower() == ".pdf":

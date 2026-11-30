@@ -30,12 +30,16 @@ const el = {
   emptyState: document.getElementById('emptyState'),
   pdfFrame: document.getElementById('pdfFrame'),
   videoFrame: document.getElementById('videoFrame'),
+  summaryBox: document.getElementById('summaryBox'),
+  summaryText: document.getElementById('summaryText'),
+  summaryDownloadLink: document.getElementById('summaryDownloadLink'),
 };
 
 let selectedPdfFile = null;
 let currentFiles = {};
 let currentArrangementName = '';
 let currentPartNames = {};
+let currentStyle = '';
 let leadSheetObjectUrl = null;
 
 const ROLE_OPTIONS_BY_ENSEMBLE = {
@@ -180,6 +184,7 @@ function setSelectedFile(file) {
   el.audioBar.style.display = 'none';
   el.downloadRow.style.display = 'none';
   el.videoFrame.style.display = 'none';
+  el.summaryBox.style.display = 'none';
   currentFiles = {};
 
   if (/\.pdf$/i.test(file.name)) {
@@ -198,10 +203,11 @@ function setSelectedFile(file) {
   }
 }
 
-function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
+function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}, summaryText = '', styleVal = '') {
   currentArrangementName = title;
   currentFiles = files || {};
   currentPartNames = partNames || {};
+  currentStyle = styleVal || el.selectStyle.value || '';
   const pNames = currentPartNames;
   el.resultTitle.textContent = `プレビュー・ダウンロード：${title}`;
   el.emptyState.style.display = 'none';
@@ -256,6 +262,19 @@ function showResult(title, files, initialPdfKey = 'score.pdf', partNames = {}) {
     el.pdfTabs.style.display = 'none';
     el.pdfFrame.style.display = 'none';
     el.videoFrame.style.display = 'none';
+  }
+
+  if (summaryText) {
+    el.summaryText.textContent = summaryText;
+    el.summaryBox.style.display = 'block';
+    if (currentFiles['summary.txt']) {
+      el.summaryDownloadLink.href = currentFiles['summary.txt'];
+      el.summaryDownloadLink.style.display = 'inline';
+    } else {
+      el.summaryDownloadLink.style.display = 'none';
+    }
+  } else {
+    el.summaryBox.style.display = 'none';
   }
 }
 
@@ -344,7 +363,7 @@ async function loadHistory() {
         b.style.padding = '3px 8px';
         b.style.fontSize = '11px';
         b.textContent = label;
-        b.onclick = () => showResult(item.name, item.files, key, pNames);
+        b.onclick = () => showResult(item.name, item.files, key, pNames, item.summary_text || '', item.style || '');
         btnRow.appendChild(b);
       }
 
@@ -388,13 +407,13 @@ el.btnMakeVideo.onclick = async () => {
     const res = await fetch('/api/make-video', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: currentArrangementName }),
+      body: JSON.stringify({ name: currentArrangementName, style: currentStyle }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
     currentFiles['score.mp4'] = data.video;
-    showResult(currentArrangementName, currentFiles, 'score.mp4', currentPartNames);
+    showResult(currentArrangementName, currentFiles, 'score.mp4', currentPartNames, el.summaryText.textContent, currentStyle);
     el.progressStatus.className = 'progress-status ok';
     el.progressStatus.textContent = '✓ ミュージックビデオ（MP4）が完成しました！';
     loadHistory();
@@ -500,7 +519,14 @@ el.btnGenerateDuo.onclick = async () => {
     if (leadSheetObjectUrl) {
       resultFiles['leadsheet.pdf'] = leadSheetObjectUrl;
     }
-    showResult(data.name || selectedPdfFile.name.replace(/\.(pdf|musicxml|xml|mxl)$/i, ''), resultFiles, 'score.pdf', data.part_names || {});
+    showResult(
+      data.name || selectedPdfFile.name.replace(/\.(pdf|musicxml|xml|mxl)$/i, ''),
+      resultFiles,
+      'score.pdf',
+      data.part_names || {},
+      data.summary_text || '',
+      data.style || el.selectStyle.value,
+    );
     loadHistory();
   } catch (err) {
     clearInterval(timer);

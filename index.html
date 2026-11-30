@@ -515,9 +515,17 @@
 
       <iframe id="pdfFrame" class="pdf-frame" style="display:none;" title="楽譜PDFプレビュー"></iframe>
       <video id="videoFrame" class="pdf-frame" controls style="display:none; background:#000;"></video>
+
+      <div id="summaryBox" style="display:none; padding:14px 16px; border-radius:10px; background:var(--panel-2); border:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:13px; font-weight:700; color:var(--accent);">📝 アレンジ概要</span>
+          <a id="summaryDownloadLink" href="#" download style="display:none; font-size:12px; color:var(--muted); text-decoration:none;">テキスト保存 ↗</a>
+        </div>
+        <div id="summaryText" style="font-size:13px; line-height:1.75; color:var(--text); white-space:pre-wrap;"></div>
+      </div>
     </section>
   </main>
 
-  <script type="module" src="./js/duoApp.js?v=12"></script>
+  <script type="module" src="./js/duoApp.js?v=13"></script>
 </body>
 </html>

@@ -128,6 +128,7 @@ def run_flute_duo_agy(
 ) -> str:
     stem = input_path.stem
     score_xml_path = input_path.parent / f"{stem}_score.musicxml"
+    summary_txt_path = input_path.parent / f"{stem}_summary.txt"
     is_xml = input_path.suffix.lower() in (".musicxml", ".xml", ".mxl")
     read_hint = (
         "入力は MusicXML のため、Python で音符・拍子・調号・コードを直接解析してください（PDF画像処理は不要）。"
@@ -138,6 +139,7 @@ def run_flute_duo_agy(
         f"flute-duo-arranger スキルを使って、次の入力から {ensemble_desc} のアレンジを作成してください。\n"
         f"- 入力ファイル: {input_path}\n"
         f"- 出力スコアMusicXML: {score_xml_path}\n"
+        f"- 出力アレンジ概要テキスト: {summary_txt_path}\n"
         f"- 編成: {ensemble_desc}\n"
         f"- スタイル: {style}\n"
         f"- 難易度: {level}\n"
@@ -149,7 +151,8 @@ def run_flute_duo_agy(
         f"- 強弱・アーティキュレーション: {articulation}\n"
         f"高速化ルール: ask_question は呼ばず、{read_hint} "
         f"styles.md の移調・音域ルール（Alto Flute は in G / chromatic -5、Bass Flute は 8vb / chromatic -12）に従い、"
-        f"出力は {score_xml_path} の1ファイルだけを作成し、次の1コマンドでパート分割・検証・MuseScore4書き出し・Google Drive保存を一括完了してください:\n"
+        f"{score_xml_path} と、アレンジの概要を400字程度の日本語でまとめた {summary_txt_path} を作成し、"
+        f"次の1コマンドでパート分割・検証・MuseScore4書き出し・Google Drive保存を一括完了してください:\n"
         f'python .agents/skills/flute-duo-arranger/scripts/render_ensemble.py "{score_xml_path}" --level {level}'
     )
     cmd = [
@@ -205,6 +208,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                         "_score.pdf",
                         "_score.mp3",
                         "_score.mp4",
+                        "_summary.txt",
                         "_flute1.pdf",
                         "_flute2.pdf",
                         "_flute3.pdf",
@@ -217,7 +221,22 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                             files[suffix.lstrip("_")] = f"/arrangements/{stem}/{p.name}"
                     if files:
                         part_names = extract_part_names(d / f"{stem}_score.musicxml")
-                        items.append({"name": stem, "files": files, "part_names": part_names})
+                        sum_p = d / f"{stem}_summary.txt"
+                        summary_text = sum_p.read_text(encoding="utf-8", errors="replace").strip() if sum_p.exists() else ""
+                        meta_p = d / f"{stem}_meta.json"
+                        style_val = ""
+                        if meta_p.exists():
+                            try:
+                                style_val = json.loads(meta_p.read_text(encoding="utf-8")).get("style", "")
+                            except Exception:
+                                pass
+                        items.append({
+                            "name": stem,
+                            "files": files,
+                            "part_names": part_names,
+                            "summary_text": summary_text,
+                            "style": style_val,
+                        })
             self.send_json(200, {"arrangements": items})
             return
         if self.path == "/api/omr/status":
@@ -367,6 +386,24 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(500, {"error": f"agy 実行エラー: {e}"})
             return
 
+        meta_path = out_dir / f"{safe_stem}_meta.json"
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "style": style,
+                    "level": level,
+                    "ensemble": ensemble_desc,
+                    "role": role,
+                    "structure": structure,
+                    "transpose": transpose,
+                    "tempo": tempo,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
         files = {}
         suffixes = (
             "_score.musicxml",
@@ -374,6 +411,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             "_score.pdf",
             "_score.mp3",
             "_score.mp4",
+            "_summary.txt",
             "_flute1.pdf",
             "_flute2.pdf",
             "_flute3.pdf",
@@ -385,10 +423,28 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             if p.exists():
                 files[suffix.lstrip("_")] = f"/arrangements/{safe_stem}/{p.name}"
 
+        summary_txt_path = out_dir / f"{safe_stem}_summary.txt"
+        if not summary_txt_path.exists():
+            fallback_sum = f"【編成】{ensemble_desc}\n【スタイル】{style}\n【役割分担】{role}\n【構成】{structure}"
+            summary_txt_path.write_text(fallback_sum, encoding="utf-8")
+            files["summary.txt"] = f"/arrangements/{safe_stem}/{summary_txt_path.name}"
+        summary_text = summary_txt_path.read_text(encoding="utf-8", errors="replace").strip()
+
         score_xml_path = out_dir / f"{safe_stem}_score.musicxml"
         part_names = extract_part_names(score_xml_path)
         musicxml = score_xml_path.read_text(encoding="utf-8", errors="replace") if score_xml_path.exists() else ""
-        self.send_json(200, {"name": safe_stem, "files": files, "part_names": part_names, "musicxml": musicxml, "summary": agent_reply})
+        self.send_json(
+            200,
+            {
+                "name": safe_stem,
+                "files": files,
+                "part_names": part_names,
+                "summary_text": summary_text,
+                "style": style,
+                "musicxml": musicxml,
+                "summary": agent_reply,
+            },
+        )
 
     def handle_make_video(self):
         content_len = int(self.headers.get("Content-Length", "0"))
@@ -398,6 +454,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
         try:
             payload = json.loads(self.rfile.read(content_len).decode("utf-8"))
             name = str(payload.get("name", "")).strip()
+            req_style = str(payload.get("style", "")).strip()
         except Exception as e:
             self.send_json(400, {"error": f"JSONパースエラー: {e}"})
             return
@@ -414,8 +471,27 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(404, {"error": "MP3ファイルが見つかりません。先にアレンジを生成してください。"})
             return
 
+        meta_path = target_dir / f"{name}_meta.json"
+        if not req_style and meta_path.exists():
+            try:
+                req_style = json.loads(meta_path.read_text(encoding="utf-8")).get("style", "")
+            except Exception:
+                pass
+        if not req_style:
+            req_style = "クラシック・室内楽風"
+
         script = BASE_DIR / ".agents" / "skills" / "flute-duo-arranger" / "scripts" / "make_music_video.py"
-        cmd = [sys.executable if "sys" in globals() else "python", str(script), str(mp3_path), "--out", str(out_mp4)]
+        cmd = [
+            "python",
+            str(script),
+            str(mp3_path),
+            "--out",
+            str(out_mp4),
+            "--style",
+            req_style,
+            "--title",
+            name.replace("_", " "),
+        ]
         if pdf_path.exists():
             cmd.extend(["--pdf", str(pdf_path)])
 
