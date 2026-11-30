@@ -559,6 +559,23 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                     detail = (proc.stderr or proc.stdout or fb_proc.stderr or "").strip()[-300:]
                     self.send_json(500, {"error": f"MP4生成エラー: {detail}"})
                     return
+                # フォールバック時も agy 経由で Google Drive へアップロードする
+                up_prompt = (
+                    f"次の1コマンドだけを実行して {out_mp4.name} を Google Drive へ保存してください:\n"
+                    f'python -c "import sys; sys.path.insert(0, \'.agents/skills/flute-duo-arranger/scripts\'); '
+                    f'from pathlib import Path; from render_ensemble import DEFAULT_GDRIVE_PARENT, upload_to_gdrive; '
+                    f'upload_to_gdrive([Path(r\'{out_mp4}\')], \'{name}\', DEFAULT_GDRIVE_PARENT)"'
+                )
+                subprocess.run(
+                    [agy_exe, "-p", up_prompt, "--model", "gemini-4-hydrogen-low", "--dangerously-skip-permissions"],
+                    cwd=str(BASE_DIR),
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    encoding="utf-8",
+                    errors="replace",
+                )
                 if not has_scenes:
                     out_text = (proc.stdout or "") + (proc.stderr or "")
                     if "429" in out_text or "RESOURCE_EXHAUSTED" in out_text:
