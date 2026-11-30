@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -171,22 +172,94 @@ def split_parts(score_xml_path: Path) -> list[Path]:
 DEFAULT_GDRIVE_PARENT = "10a-eexkR-ErebfB4-G6rE8BH-l4YwJce"
 
 
-def upload_to_gdrive(files: list[Path], folder_name: str, parent_id: str) -> None:
-    """Antigravity / agy 環境の gdrive CLI を使って曲ごとのフォルダへ自動アップロードする"""
+def find_local_gdrive_windflow() -> Path | None:
+    """Google Drive for Desktop のローカルマウント配下から WindFlow フォルダを探索する"""
+    env_dir = os.environ.get("WINDFLOW_GDRIVE_DIR", "").strip()
+    if env_dir:
+        p = Path(env_dir)
+        if p.is_dir():
+            return p
+
+    drive_letters = ["G"] + [c for c in "DEFHIJKLMNOPQRSTUVWXYZ" if c != "G"]
+    rel_candidates = (
+        Path("マイドライブ") / "楽譜" / "WindFlow",
+        Path("My Drive") / "楽譜" / "WindFlow",
+        Path("マイドライブ") / "WindFlow",
+        Path("My Drive") / "WindFlow",
+    )
+    for letter in drive_letters:
+        root = Path(f"{letter}:\\")
+        if not root.exists():
+            continue
+        for rel in rel_candidates:
+            cand = root / rel
+            if cand.is_dir():
+                return cand
+    return None
+
+
+def _run_gdrive_with_retry(
+    cmd: list[str],
+    timeout: int,
+    max_attempts: int = 3,
+) -> subprocess.CompletedProcess[str]:
+    """レート制限（403 RATE_LIMIT_EXCEEDED 等）時にバックオフ付きで gdrive CLI を再試行する"""
+    proc: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(max_attempts):
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        if proc.returncode == 0:
+            return proc
+        detail = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+        is_transient = any(
+            k in detail
+            for k in ("RATE_LIMIT_EXCEEDED", "rateLimitExceeded", "Quota exceeded", "429", "500", "503", "timeout")
+        )
+        if not is_transient or attempt == max_attempts - 1:
+            return proc
+        wait_sec = 5 * (3 ** attempt)  # 5s, 15s
+        print(f"[WARN] gdrive 一時エラーのため {wait_sec} 秒後に再試行します...")
+        time.sleep(wait_sec)
+    assert proc is not None
+    return proc
+
+
+def upload_to_gdrive(
+    files: list[Path],
+    folder_name: str,
+    parent_id: str = DEFAULT_GDRIVE_PARENT,
+) -> bool:
+    """ローカル Google Drive 同期フォルダを優先し、未マウント時は gdrive CLI で保存する"""
+    existing_files = [f for f in files if f.exists()]
+    if not existing_files:
+        return False
+
+    local_root = find_local_gdrive_windflow()
+    if local_root is not None:
+        try:
+            target_dir = local_root / folder_name
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for f in existing_files:
+                dst = target_dir / f.name
+                shutil.copy2(f, dst)
+                print(f"[OK] Google Drive (ローカル同期フォルダ) 保存完了: {dst}")
+            print(f"[OK] Google Drive 同期フォルダ: {target_dir}")
+            return True
+        except Exception as e:
+            print(f"[WARN] ローカル Google Drive 同期フォルダへの保存に失敗したため gdrive CLI にフォールバックします: {e}")
+
     gdrive_exe = shutil.which("gdrive")
     if not gdrive_exe:
         print("[INFO] gdrive CLI が現在のシェル環境にないため Google Drive アップロードをスキップします。")
-        return
+        return False
 
-    # 既存フォルダ確認
-    ls_proc = subprocess.run(
-        [gdrive_exe, "readonly", "ls", parent_id],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
+    ls_proc = _run_gdrive_with_retry([gdrive_exe, "readonly", "ls", parent_id], timeout=30)
     folder_id = None
     if ls_proc.returncode == 0:
         for line in ls_proc.stdout.splitlines():
@@ -196,12 +269,8 @@ def upload_to_gdrive(files: list[Path], folder_name: str, parent_id: str) -> Non
                 break
 
     if not folder_id:
-        mk_proc = subprocess.run(
+        mk_proc = _run_gdrive_with_retry(
             [gdrive_exe, "mutate", "mkdir", folder_name, "--parent", parent_id],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=30,
         )
         m = re.search(r"\(ID:\s*([A-Za-z0-9_-]+)\)", mk_proc.stdout or "")
@@ -209,30 +278,24 @@ def upload_to_gdrive(files: list[Path], folder_name: str, parent_id: str) -> Non
             folder_id = m.group(1)
         else:
             print(f"[WARN] Google Drive フォルダ作成に失敗しました: {(mk_proc.stderr or mk_proc.stdout or '').strip()}")
-            return
+            return False
 
-    for f in files:
-        if not f.exists():
-            continue
-        for attempt in range(2):
-            up_proc = subprocess.run(
-                [gdrive_exe, "mutate", "upload", str(f), "--parent", folder_id],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=120,
-            )
-            if up_proc.returncode == 0:
-                print(f"[OK] Google Drive 保存完了: {f.name}")
-                break
-            if attempt == 0:
-                import time
-                time.sleep(2)
+    ok_count = 0
+    fail_count = 0
+    for f in existing_files:
+        up_proc = _run_gdrive_with_retry(
+            [gdrive_exe, "mutate", "upload", str(f), "--parent", folder_id],
+            timeout=120,
+        )
+        if up_proc.returncode == 0:
+            ok_count += 1
+            print(f"[OK] Google Drive 保存完了: {f.name}")
         else:
+            fail_count += 1
             print(f"[WARN] Google Drive アップロード失敗 ({f.name}): {(up_proc.stderr or up_proc.stdout or '').strip()}")
 
     print(f"[OK] Google Drive フォルダ: https://drive.google.com/drive/folders/{folder_id}")
+    return ok_count > 0 and fail_count == 0
 
 
 def run_musescore_export(ms_exe: str, src: Path, dst: Path) -> None:

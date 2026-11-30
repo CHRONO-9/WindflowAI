@@ -14,6 +14,7 @@ import re
 import shutil
 import socketserver
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -22,6 +23,30 @@ from pathlib import Path
 PORT = 8080
 BASE_DIR = Path(__file__).resolve().parent
 ARRANGEMENTS_DIR = BASE_DIR / "arrangements"
+
+
+def sync_files_to_local_gdrive(folder_name: str, files: list[Path]) -> Path | None:
+    """ローカルの Google Drive 同期フォルダが存在する場合、生成ファイルを確実に保存する"""
+    existing = [f for f in files if f.exists()]
+    if not existing:
+        return None
+    try:
+        scripts_dir = BASE_DIR / ".agents" / "skills" / "flute-duo-arranger" / "scripts"
+        if str(scripts_dir) not in sys.path:
+            sys.path.insert(0, str(scripts_dir))
+        from render_ensemble import find_local_gdrive_windflow
+
+        local_root = find_local_gdrive_windflow()
+        if local_root is None:
+            return None
+        target_dir = local_root / folder_name
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for f in existing:
+            shutil.copy2(f, target_dir / f.name)
+        return target_dir
+    except Exception as e:
+        print(f"[WARN] Google Drive ローカル同期フォルダへの保存に失敗: {e}")
+        return None
 
 ENSEMBLE_PRESETS = {
     "2": (2, "フルート二重奏（Flute 1, Flute 2）"),
@@ -439,6 +464,15 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             files["summary.txt"] = f"/arrangements/{safe_stem}/{summary_txt_path.name}"
         summary_text = summary_txt_path.read_text(encoding="utf-8", errors="replace").strip()
 
+        sync_targets = [
+            out_dir / f"{safe_stem}{suffix}"
+            for suffix in ("_score.musicxml", "_summary.txt", "_score.mscz", "_score.pdf", "_score.mp3")
+        ]
+        for p in sorted(out_dir.glob(f"{safe_stem}_*.pdf")):
+            if p.name != f"{safe_stem}_score.pdf":
+                sync_targets.append(p)
+        gdrive_dir = sync_files_to_local_gdrive(safe_stem, sync_targets)
+
         score_xml_path = out_dir / f"{safe_stem}_score.musicxml"
         part_names = extract_part_names(score_xml_path, files)
         musicxml = score_xml_path.read_text(encoding="utf-8", errors="replace") if score_xml_path.exists() else ""
@@ -452,6 +486,7 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                 "style": style,
                 "musicxml": musicxml,
                 "summary": agent_reply,
+                "gdrive_dir": str(gdrive_dir) if gdrive_dir else "",
             },
         )
 
@@ -561,27 +596,31 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
                     detail = (proc.stderr or proc.stdout or fb_proc.stderr or "").strip()[-300:]
                     self.send_json(500, {"error": f"MP4生成エラー: {detail}"})
                     return
-                # フォールバック時も agy 経由で Google Drive へアップロードする
-                up_prompt = (
-                    f"次の1コマンドだけを実行して {out_mp4.name} を Google Drive へ保存してください:\n"
-                    f'python -c "import sys; sys.path.insert(0, \'.agents/skills/flute-duo-arranger/scripts\'); '
-                    f'from pathlib import Path; from render_ensemble import DEFAULT_GDRIVE_PARENT, upload_to_gdrive; '
-                    f'upload_to_gdrive([Path(r\'{out_mp4}\')], \'{name}\', DEFAULT_GDRIVE_PARENT)"'
-                )
-                subprocess.run(
-                    [agy_exe, "-p", up_prompt, "--model", "gemini-4-hydrogen-low", "--dangerously-skip-permissions"],
-                    cwd=str(BASE_DIR),
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                    encoding="utf-8",
-                    errors="replace",
-                )
+                # フォールバック時もローカル同期フォルダ優先で Google Drive へ保存する
+                synced_dir = sync_files_to_local_gdrive(name, [out_mp4])
+                if synced_dir is None:
+                    up_prompt = (
+                        f"次の1コマンドだけを実行して {out_mp4.name} を Google Drive へ保存してください:\n"
+                        f'python -c "import sys; sys.path.insert(0, \'.agents/skills/flute-duo-arranger/scripts\'); '
+                        f'from pathlib import Path; from render_ensemble import DEFAULT_GDRIVE_PARENT, upload_to_gdrive; '
+                        f'upload_to_gdrive([Path(r\'{out_mp4}\')], \'{name}\', DEFAULT_GDRIVE_PARENT)"'
+                    )
+                    subprocess.run(
+                        [agy_exe, "-p", up_prompt, "--model", "gemini-4-hydrogen-low", "--dangerously-skip-permissions"],
+                        cwd=str(BASE_DIR),
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        text=True,
+                        timeout=180,
+                        encoding="utf-8",
+                        errors="replace",
+                    )
                 if not has_scenes:
                     out_text = (proc.stdout or "") + (proc.stderr or "")
                     if "429" in out_text or "RESOURCE_EXHAUSTED" in out_text:
                         warning_msg = "AI画像生成のクォータ上限（429）に達していたため、曲調に合わせた風景シルエット映像でMVを作成しました。"
+            else:
+                sync_files_to_local_gdrive(name, [out_mp4])
         except subprocess.TimeoutExpired:
             self.send_json(504, {"error": "MV生成がタイムアウトしました（600秒）。"})
             return
