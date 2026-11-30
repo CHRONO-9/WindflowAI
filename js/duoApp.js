@@ -151,6 +151,53 @@ const STRUCTURE_OPTIONS_BY_ENSEMBLE = {
   ],
 };
 
+const TRANSPOSE_OPTIONS_FLUTE = [
+  ['フルート向け最適キーへ自動移調（吹きやすい調を優先）', 'フルート最適キー'],
+  ['原曲の調のまま', '原曲のまま'],
+  ['ハ長調 / イ短調（C / Am）へ移調', 'C / Am（♯♭なし）'],
+  ['ヘ長調 / ニ短調（F / Dm）へ移調', 'F / Dm（♭1）'],
+  ['ト長調 / ホ短調（G / Em）へ移調', 'G / Em（♯1）'],
+  ['変ロ長調 / ト短調（Bb / Gm）へ移調', 'Bb / Gm（♭2）'],
+  ['ニ長調 / ロ短調（D / Bm）へ移調', 'D / Bm（♯2）'],
+  ['変ホ長調 / ハ短調（Eb / Cm）へ移調', 'Eb / Cm（♭3）'],
+];
+
+const TRANSPOSE_OPTIONS_BIGBAND = [
+  ['ビッグバンド最適キーへ自動移調（Bb / Eb / F / Ab / C を優先）', 'ビッグバンド最適キー'],
+  ['原曲の調のまま', '原曲のまま'],
+  ['変ロ長調 / ト短調（Bb / Gm：Tp=C, AltoSax=G）へ移調', 'Bb / Gm（ホーン王道）'],
+  ['変ホ長調 / ハ短調（Eb / Cm：Tp=F, AltoSax=C）へ移調', 'Eb / Cm（ホーン定番）'],
+  ['ヘ長調 / ニ短調（F / Dm：Tp=G, AltoSax=D）へ移調', 'F / Dm（スウィング定番）'],
+  ['変イ長調 / ヘ短調（Ab / Fm：Tp=Bb, AltoSax=F）へ移調', 'Ab / Fm（ベイシー定番）'],
+  ['ハ長調 / イ短調（C / Am：Tp=D, AltoSax=A）へ移調', 'C / Am'],
+];
+
+const TEMPO_OPTIONS_FLUTE = [
+  ['原曲準拠', '原曲準拠'],
+  ['ゆったりめ（原曲より落ち着かせる）', 'ゆったりめ'],
+  ['軽快め（原曲よりやや速め）', '軽快め'],
+  ['custom', 'BPMを指定...'],
+];
+
+const TEMPO_OPTIONS_BIGBAND = [
+  ['原曲準拠', '原曲準拠'],
+  ['ベイシー・ミディアム・スウィング（♩= 108〜126）', 'ミディアム・スウィング (♩≈116)'],
+  ['ビッグバンド・バラード（♩= 60〜76）', 'バラード (♩≈68)'],
+  ['ブライト・スウィング（♩= 144〜168）', 'ブライト・スウィング (♩≈156)'],
+  ['アップテンポ / ショーストッパー（♩= 184〜210）', 'アップテンポ (♩≈196)'],
+  ['custom', 'BPMを指定...'],
+];
+
+function fillSelect(selectEl, pairs) {
+  selectEl.innerHTML = '';
+  for (const [val, label] of pairs) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = label;
+    selectEl.appendChild(opt);
+  }
+}
+
 function updateEnsembleDependentOptions() {
   const key = el.selectEnsembleSize.value || '2';
 
@@ -172,9 +219,17 @@ function updateEnsembleDependentOptions() {
     el.selectStructure.appendChild(opt);
   }
 
-  if (key === 'bigband' && !el.selectStyle.value.includes('ネスティコ') && !el.selectStyle.value.includes('ベルソン') && !el.selectStyle.value.includes('ビッグバンド')) {
-    el.selectStyle.value = 'サミー・ネスティコ風（ベイシー・スウィング）';
+  if (key === 'bigband') {
+    fillSelect(el.selectTranspose, TRANSPOSE_OPTIONS_BIGBAND);
+    fillSelect(el.selectTempo, TEMPO_OPTIONS_BIGBAND);
+    if (!el.selectStyle.value.includes('ネスティコ') && !el.selectStyle.value.includes('ベルソン') && !el.selectStyle.value.includes('ビッグバンド')) {
+      el.selectStyle.value = 'サミー・ネスティコ風（ベイシー・スウィング）';
+    }
+  } else {
+    fillSelect(el.selectTranspose, TRANSPOSE_OPTIONS_FLUTE);
+    fillSelect(el.selectTempo, TEMPO_OPTIONS_FLUTE);
   }
+  el.inputBpm.style.display = el.selectTempo.value === 'custom' ? 'block' : 'none';
 }
 
 function setSelectedFile(file) {
