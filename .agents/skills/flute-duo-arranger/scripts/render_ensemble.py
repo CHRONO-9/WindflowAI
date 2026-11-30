@@ -155,7 +155,7 @@ def split_parts(score_xml_path: Path) -> list[Path]:
     return out_paths
 
 
-DEFAULT_GDRIVE_PARENT = "1fDV826uRQndYAl6P9QQPlNzdGaipvJw8"
+DEFAULT_GDRIVE_PARENT = "10a-eexkR-ErebfB4-G6rE8BH-l4YwJce"
 
 
 def upload_to_gdrive(files: list[Path], folder_name: str, parent_id: str) -> None:

@@ -101,12 +101,12 @@ python .agents/skills/flute-duo-arranger/scripts/render_ensemble.py "<生成し�
 
 ### Step 5: Google Drive へのフォルダ分け保存
 
-出力完了後、Google Drive の保存先親フォルダ（`1fDV826uRQndYAl6P9QQPlNzdGaipvJw8`）に曲ごとのサブフォルダを作成し、生成ファイルをアップロードする：
+出力完了後、Google Drive の保存先 `WindFlow` フォルダ（`10a-eexkR-ErebfB4-G6rE8BH-l4YwJce`）に曲ごとのサブフォルダを作成し、生成ファイルをアップロードする（`render_ensemble.py` が自動で実行する）：
 
 1. 親フォルダ内を確認し、同じ曲名フォルダがなければ作成する：
    ```powershell
-   gdrive readonly ls 1fDV826uRQndYAl6P9QQPlNzdGaipvJw8
-   gdrive mutate mkdir "<曲名>" --parent 1fDV826uRQndYAl6P9QQPlNzdGaipvJw8
+   gdrive readonly ls 10a-eexkR-ErebfB4-G6rE8BH-l4YwJce
+   gdrive mutate mkdir "<曲名>" --parent 10a-eexkR-ErebfB4-G6rE8BH-l4YwJce
    ```
 2. 生成されたファイル（`*_score.pdf`, `*_flute*.pdf`, `*_score.mp3`, `*_score.mscz`, `*_score.musicxml`）をその曲フォルダへアップロードする：
    ```powershell
