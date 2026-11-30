@@ -84,7 +84,7 @@ def create_intro_overlay(out_path: Path, title: str, ensemble: str, level_label:
         draw.text((x1 + pad_x, y1 + pad_y - 2), level_label, fill=(253, 224, 71, 255), font=f_diff)
 
     overlay.save(out_path, "PNG")
-    return out
+    return out_path
 
 
 def render_fallback_scenes(scenes_dir: Path, style: str) -> list[Path]:
@@ -333,7 +333,7 @@ def make_cinematic_video(
             detail = (proc.stderr or proc.stdout or "").strip()[-500:]
             raise RuntimeError(f"MP4 書き出し失敗: {detail}")
 
-    return out
+    return out_mp4
 
 
 def render_fallback_scenes(scenes_dir: Path, style: str) -> list[Path]:
