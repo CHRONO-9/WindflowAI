@@ -5,14 +5,86 @@ AI が生成した曲調別シーン画像群と *_score.mp3 から、
 """
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+DIFFICULTY_LABELS = {
+    "star1": "初級：★☆☆☆☆",
+    "star2": "初中級：★★☆☆☆",
+    "star3": "中級：★★★☆☆",
+    "star4": "中上級：★★★★☆",
+    "star5": "上級：★★★★★",
+    "beginner": "初中級：★★☆☆☆",
+    "advanced": "中上級：★★★★☆",
+}
+
+
+def find_japanese_font() -> str | None:
+    for p in (
+        r"C:\Windows\Fonts\YuGothB.ttc",
+        r"C:\Windows\Fonts\YuGothM.ttc",
+        r"C:\Windows\Fonts\meiryo.ttc",
+        r"C:\Windows\Fonts\msgothic.ttc",
+    ):
+        if Path(p).is_file():
+            return p
+    return None
+
+
+def create_intro_overlay(out_path: Path, title: str, ensemble: str, level_label: str) -> Path:
+    """動画冒頭用の透過PNGオーバーレイ（左上: タイトルと編成、右下: 難易度）を作成する"""
+    W, H = 1920, 1080
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    font_path = find_japanese_font()
+    f_title = ImageFont.truetype(font_path, 34) if font_path else ImageFont.load_default()
+    f_sub = ImageFont.truetype(font_path, 22) if font_path else ImageFont.load_default()
+    f_diff = ImageFont.truetype(font_path, 26) if font_path else ImageFont.load_default()
+
+    # 左上：タイトルと編成
+    if title or ensemble:
+        t_bbox = draw.textbbox((0, 0), title, font=f_title) if title else (0, 0, 0, 0)
+        s_bbox = draw.textbbox((0, 0), ensemble, font=f_sub) if ensemble else (0, 0, 0, 0)
+        t_w = t_bbox[2] - t_bbox[0]
+        t_h = t_bbox[3] - t_bbox[1]
+        s_w = s_bbox[2] - s_bbox[0]
+        s_h = s_bbox[3] - s_bbox[1]
+        pad_x, pad_y = 26, 18
+        gap = 10 if (title and ensemble) else 0
+        box_w = max(t_w, s_w) + pad_x * 2
+        box_h = t_h + s_h + gap + pad_y * 2
+        draw.rounded_rectangle([56, 48, 56 + box_w, 48 + box_h], radius=16, fill=(13, 17, 23, 195), outline=(255, 255, 255, 45), width=2)
+        cur_y = 48 + pad_y
+        if title:
+            draw.text((56 + pad_x, cur_y), title, fill=(255, 255, 255, 255), font=f_title)
+            cur_y += t_h + gap
+        if ensemble:
+            draw.text((56 + pad_x, cur_y), ensemble, fill=(125, 211, 252, 255), font=f_sub)
+
+    # 右下：難易度
+    if level_label:
+        d_bbox = draw.textbbox((0, 0), level_label, font=f_diff)
+        d_w = d_bbox[2] - d_bbox[0]
+        d_h = d_bbox[3] - d_bbox[1]
+        pad_x, pad_y = 24, 14
+        box_w = d_w + pad_x * 2
+        box_h = d_h + pad_y * 2
+        x1 = W - 56 - box_w
+        y1 = H - 48 - box_h
+        draw.rounded_rectangle([x1, y1, W - 56, H - 48], radius=14, fill=(13, 17, 23, 195), outline=(255, 255, 255, 45), width=2)
+        draw.text((x1 + pad_x, y1 + pad_y - 2), level_label, fill=(253, 224, 71, 255), font=f_diff)
+
+    overlay.save(out_path, "PNG")
+    return out_path
 
 
 def find_ffmpeg() -> str:
@@ -54,7 +126,14 @@ def prepare_hd_scenes(scene_paths: list[Path], tmp_dir: Path) -> list[Path]:
     return out
 
 
-def make_cinematic_video(mp3_path: Path, scene_paths: list[Path], out_mp4: Path) -> Path:
+def make_cinematic_video(
+    mp3_path: Path,
+    scene_paths: list[Path],
+    out_mp4: Path,
+    title: str = "",
+    ensemble: str = "",
+    level_label: str = "",
+) -> Path:
     if not scene_paths:
         raise ValueError("シーン画像が1枚も指定されていません。")
 
@@ -68,10 +147,15 @@ def make_cinematic_video(mp3_path: Path, scene_paths: list[Path], out_mp4: Path)
         fade_sec = 1.2 if n > 1 and duration > n * 3 else 0.0
         seg_dur = (duration + fade_sec * (n - 1)) / n
 
+        has_overlay = bool(title or ensemble or level_label)
+        overlay_path = create_intro_overlay(tmp_dir / "intro_overlay.png", title, ensemble, level_label) if has_overlay else None
+
         cmd = [ffmpeg_exe, "-y"]
         for s in hd_scenes:
             cmd.extend(["-loop", "1", "-t", f"{seg_dur:.3f}", "-i", str(s)])
         cmd.extend(["-i", str(mp3_path)])
+        if overlay_path:
+            cmd.extend(["-loop", "1", "-t", "7.0", "-i", str(overlay_path)])
 
         # 各シーンにゆっくりズーム (Ken Burns) を適用
         fps = 30
@@ -100,6 +184,14 @@ def make_cinematic_video(mp3_path: Path, scene_paths: list[Path], out_mp4: Path)
                 )
                 prev = out_lbl
             last_v = prev
+
+        if overlay_path:
+            ov_idx = n + 1
+            filter_parts.append(
+                f"[{ov_idx}:v]format=rgba,fade=t=out:st=5.5:d=1.0:alpha=1[ov_fade];"
+                f"[{last_v}][ov_fade]overlay=0:0:enable='lte(t,6.6)'[outv]"
+            )
+            last_v = "outv"
 
         audio_idx = n
         filter_complex = ";".join(filter_parts)
@@ -131,6 +223,9 @@ def main() -> None:
     parser.add_argument("mp3_path", type=Path, help="Path to *_score.mp3")
     parser.add_argument("--scenes-dir", type=Path, required=True, help="Directory containing scene_*.png images")
     parser.add_argument("--out", type=Path, default=None, help="Output MP4 path (optional)")
+    parser.add_argument("--title", default="", help="Song title (optional, auto-read from MusicXML)")
+    parser.add_argument("--ensemble", default="", help="Ensemble name (optional, auto-read from meta.json)")
+    parser.add_argument("--level", default="", help="Difficulty level star1..star5 (optional, auto-read from meta.json)")
     args = parser.parse_args()
 
     mp3_path = args.mp3_path.resolve()
@@ -146,8 +241,37 @@ def main() -> None:
         print(f"[ERROR] No scene images found in: {scenes_dir}", file=sys.stderr)
         sys.exit(3)
 
+    title = args.title.strip()
+    ensemble = args.ensemble.strip()
+    level = args.level.strip()
+
+    stem_base = mp3_path.name[:-len("_score.mp3")] if mp3_path.name.endswith("_score.mp3") else mp3_path.stem
+    meta_path = mp3_path.parent / f"{stem_base}_meta.json"
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not ensemble:
+                ensemble = str(meta.get("ensemble", "")).strip()
+            if not level:
+                level = str(meta.get("level", "")).strip()
+        except Exception:
+            pass
+
+    if not title:
+        xml_path = mp3_path.with_suffix(".musicxml")
+        if xml_path.exists():
+            try:
+                wt = ET.parse(xml_path).getroot().findtext(".//work/work-title")
+                if wt and wt.strip():
+                    title = wt.strip()
+            except Exception:
+                pass
+    if not title:
+        title = stem_base.replace("_", " ")
+
+    level_label = DIFFICULTY_LABELS.get(level, "")
     out_mp4 = args.out.resolve() if args.out else mp3_path.with_suffix(".mp4")
-    make_cinematic_video(mp3_path, scene_paths, out_mp4)
+    make_cinematic_video(mp3_path, scene_paths, out_mp4, title=title, ensemble=ensemble, level_label=level_label)
     print(f"[OK] シネマティックMV生成完了: {out_mp4}")
 
 
