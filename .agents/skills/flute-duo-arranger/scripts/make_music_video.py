@@ -191,12 +191,13 @@ def make_video(mp3_path: Path, pdf_path: Path | None, out_mp4: Path, style: str,
         lines.append(f"file '{frames[-1].as_posix()}'")
         concat_file.write_text("\n".join(lines), encoding="utf-8")
 
-        # 左側: ライブスペクトラム / 右側: ライブ波形
+        # [0:v] を確実に 30fps 化してから波形・スペクトラムを合成する
         filter_complex = (
+            f"[0:v]fps=30,format=yuv420p[bg];"
             f"[1:a]asplit=2[a1][a2];"
             f"[a1]showwaves=s=1180x114:mode=cline:rate=30:colors={wave1}|{wave2}[waves];"
             f"[a2]showfreqs=s=480x114:mode=bar:fscale=log:colors={wave2}|{wave1}[freqs];"
-            f"[0:v][freqs]overlay=110:H-148:shortest=1[v1];"
+            f"[bg][freqs]overlay=110:H-148:shortest=1[v1];"
             f"[v1][waves]overlay=620:H-148:shortest=1[v]"
         )
 
@@ -247,7 +248,19 @@ def main() -> None:
         pdf_path = None
 
     out_mp4 = args.out.resolve() if args.out else mp3_path.with_suffix(".mp4")
-    title = args.title or mp3_path.stem.replace("_score", "").replace("_", " ")
+    title = args.title
+    if not title:
+        xml_path = mp3_path.with_suffix(".musicxml")
+        if xml_path.exists():
+            try:
+                import xml.etree.ElementTree as ET
+                wt = ET.parse(xml_path).getroot().findtext(".//work/work-title")
+                if wt and wt.strip():
+                    title = wt.strip()
+            except Exception:
+                pass
+    if not title:
+        title = mp3_path.stem.replace("_score", "").replace("_", " ")
     make_video(mp3_path, pdf_path, out_mp4, args.style, title)
     print(f"[OK] ミュージックビデオ生成完了: {out_mp4}")
 

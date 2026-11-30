@@ -489,8 +489,6 @@ class WindFlowHandler(http.server.SimpleHTTPRequestHandler):
             str(out_mp4),
             "--style",
             req_style,
-            "--title",
-            name.replace("_", " "),
         ]
         if pdf_path.exists():
             cmd.extend(["--pdf", str(pdf_path)])
